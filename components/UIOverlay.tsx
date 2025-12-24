@@ -12,7 +12,8 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, status, errorMess
       
       {/* Header */}
       <div className="text-center mt-4">
-        <h1 className="cinematic-text text-4xl md:text-6xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-yellow-200 via-yellow-500 to-yellow-200 drop-shadow-[0_2px_2px_rgba(0,0,0,0.8)] tracking-wider">
+        {/* Updated for Metallic Gold texture */}
+        <h1 className="cinematic-text text-4xl md:text-6xl font-bold bg-clip-text text-transparent bg-gradient-to-b from-[#bf953f] via-[#fcf6ba] to-[#b38728] drop-shadow-[0_2px_4px_rgba(0,0,0,0.8)] tracking-wider pb-2">
           Merry Christmas
         </h1>
       </div>

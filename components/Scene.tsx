@@ -1,31 +1,10 @@
 import React, { useRef, useMemo } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Stars, Float, Text } from '@react-three/drei';
+import { OrbitControls, Stars, Float, Sparkles } from '@react-three/drei';
 import { EffectComposer, Bloom, Vignette, Noise } from '@react-three/postprocessing';
-import { BlendFunction } from 'postprocessing';
 import { TreeParticles } from './TreeParticles';
 import { SharedState } from '../types';
 import * as THREE from 'three';
-
-// Fix: Augment JSX.IntrinsicElements to include React Three Fiber primitives
-declare global {
-  namespace JSX {
-    interface IntrinsicElements {
-      mesh: any;
-      octahedronGeometry: any;
-      tetrahedronGeometry: any;
-      meshStandardMaterial: any;
-      pointLight: any;
-      color: any;
-      fog: any;
-      ambientLight: any;
-      spotLight: any;
-      group: any;
-      planeGeometry: any;
-      extrudeGeometry: any;
-    }
-  }
-}
 
 interface SceneProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -38,14 +17,15 @@ interface TopStarProps {
 // A glowing 3D 5-Pointed Star on top
 const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
   const groupRef = useRef<THREE.Group>(null);
-  const basePosition = new THREE.Vector3(0, 6, 0);
+  const baseY = 6;
 
   // Generate 5-pointed star shape
   const starShape = useMemo(() => {
     const shape = new THREE.Shape();
     const spikes = 5;
-    const outerRadius = 1.0;
-    const innerRadius = 0.4;
+    // Reduced size to avoid blocking UI text
+    const outerRadius = 0.65;
+    const innerRadius = 0.28;
 
     // Start at top point
     shape.moveTo(0, outerRadius);
@@ -59,11 +39,11 @@ const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
   }, []);
 
   const extrudeSettings = useMemo(() => ({
-    depth: 0.2,
+    depth: 0.25, // Thinner star for smaller scale
     bevelEnabled: true,
     bevelThickness: 0.05,
     bevelSize: 0.05,
-    bevelSegments: 2
+    bevelSegments: 4
   }), []);
 
   useFrame((state) => {
@@ -77,8 +57,7 @@ const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
     const expansion = sharedState.current.expansion;
     
     // Move Up when expanding
-    // Base height 6, max added height 8
-    const targetY = basePosition.y + expansion * 8;
+    const targetY = baseY + expansion * 8;
     
     // Simple lerp for smooth movement
     groupRef.current.position.y += (targetY - groupRef.current.position.y) * 0.1;
@@ -88,20 +67,21 @@ const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
   });
 
   return (
-    <group ref={groupRef} position={basePosition}>
+    <group ref={groupRef} position={[0, 6, 0]}>
       <Float speed={2} rotationIntensity={0.5} floatIntensity={0.5}>
          <mesh>
             <extrudeGeometry args={[starShape, extrudeSettings]} />
             <meshStandardMaterial 
                 color="#FFD700" 
-                emissive="#FFD700" 
-                emissiveIntensity={2} 
+                emissive="#FFAA00" 
+                emissiveIntensity={4} 
                 toneMapped={false} 
                 roughness={0.1}
-                metalness={1.0}
+                metalness={0.8}
             />
          </mesh>
-         <pointLight distance={15} intensity={5} color="#FFD700" />
+         {/* Warm localized light for the star */}
+         <pointLight distance={20} intensity={8} color="#FFD700" />
       </Float>
     </group>
   );
@@ -112,28 +92,60 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
     <Canvas
       shadows
       dpr={[1, 2]}
-      camera={{ position: [0, 0, 16], fov: 45 }}
+      camera={{ position: [0, 2, 18], fov: 40 }}
       gl={{ antialias: false, toneMapping: THREE.ReinhardToneMapping, toneMappingExposure: 1.5 }}
       className="w-full h-full bg-black"
     >
-      <color attach="background" args={['#020502']} />
+      <color attach="background" args={['#010101']} />
       
-      {/* Dynamic Environment */}
-      <Stars radius={100} depth={50} count={5000} factor={4} saturation={0} fade speed={1} />
-      <fog attach="fog" args={['#020502', 10, 40]} />
+      {/* Dynamic Environment - Background Stars */}
+      <Stars radius={100} depth={50} count={7000} factor={4} saturation={0} fade speed={1} />
+      
+      {/* Warm Ambient Sparkles - Adds warmth and "magical dust" around the tree */}
+      <Sparkles 
+        count={2000} 
+        scale={[30, 30, 30]} 
+        size={4} 
+        speed={0.4} 
+        opacity={0.5}
+        color="#ffdd88" 
+      />
 
-      {/* Cinematic Lighting */}
-      <ambientLight intensity={0.2} />
+      {/* Intense Core Sparkles - Brighter near the tree */}
+      <Sparkles 
+        count={500} 
+        scale={[12, 18, 12]} 
+        size={6} 
+        speed={0.8} 
+        opacity={0.8}
+        color="#ffaa00" 
+      />
+
+      <fog attach="fog" args={['#010101', 10, 50]} />
+
+      {/* --- 360 Degree Lighting Setup --- */}
+      
+      {/* 1. Base Ambient - Warmer and brighter to prevent pitch black shadows */}
+      <ambientLight intensity={0.4} color="#ffeebb" />
+      
+      {/* 2. Key Light (Front Right) - Main warm illumination */}
       <spotLight 
         position={[10, 20, 10]} 
-        angle={0.15} 
+        angle={0.3} 
         penumbra={1} 
-        intensity={1000} 
-        color="#fffae0" 
+        intensity={800} 
+        color="#ffddaa" 
         castShadow 
       />
-      <pointLight position={[-10, 5, -10]} intensity={500} color="#00ff00" />
-      <pointLight position={[0, -5, 5]} intensity={200} color="#gold" />
+      
+      {/* 3. Back Light 1 (Back Left) - Ensures the back isn't dark */}
+      <pointLight position={[-10, 10, -10]} intensity={400} color="#ffcc88" />
+
+      {/* 4. Back Light 2 (Back Right) - Uniform coverage */}
+      <pointLight position={[10, 5, -10]} intensity={400} color="#ffaa55" />
+
+      {/* 5. Fill Light (Front Left) - Softer fill */}
+      <pointLight position={[-15, 0, 10]} intensity={200} color="#ffeedd" />
 
       {/* The Tree */}
       <group rotation={[0, 0, 0]}>
@@ -145,9 +157,9 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -8, 0]} receiveShadow>
         <planeGeometry args={[100, 100]} />
         <meshStandardMaterial 
-            color="#050a05" 
-            roughness={0.1} 
-            metalness={0.8} 
+            color="#050505" 
+            roughness={0.05} 
+            metalness={0.9} 
         />
       </mesh>
 
@@ -156,19 +168,21 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
         <Bloom 
           luminanceThreshold={1.2} 
           mipmapBlur 
-          intensity={1.5} 
-          radius={0.6} 
+          intensity={1.0} 
+          radius={0.4} 
         />
         <Noise opacity={0.05} />
-        <Vignette eskil={false} offset={0.1} darkness={1.1} />
+        <Vignette eskil={false} offset={0.1} darkness={1.0} />
       </EffectComposer>
 
       <OrbitControls 
         enablePan={false} 
-        minPolarAngle={Math.PI / 3} 
+        minPolarAngle={Math.PI / 2.5} 
         maxPolarAngle={Math.PI / 1.8}
         minDistance={10}
-        maxDistance={25}
+        maxDistance={30}
+        autoRotate={true}
+        autoRotateSpeed={0.5}
       />
     </Canvas>
   );
