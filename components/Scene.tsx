@@ -1,9 +1,10 @@
 import React, { useRef, useMemo } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Stars, Float, Sparkles } from '@react-three/drei';
-import { EffectComposer, Bloom, Vignette, Noise } from '@react-three/postprocessing';
+import { OrbitControls, Stars, Float, Sparkles, Environment, Lightformer } from '@react-three/drei';
+import { EffectComposer, Bloom, Vignette, Noise, SMAA } from '@react-three/postprocessing';
 import { TreeParticles } from './TreeParticles';
 import { SharedState } from '../types';
+import { dampExpansion } from '../utils/smoothing';
 import * as THREE from 'three';
 
 interface SceneProps {
@@ -13,6 +14,23 @@ interface SceneProps {
 interface TopStarProps {
   sharedState: React.MutableRefObject<SharedState>;
 }
+
+// 树顶星各项运动速度都按「每秒」计，乘上帧间隔 delta 后与帧率无关
+const STAR_IDLE_SPIN_SPEED = 0.6;   // 待机自转（rad/s）
+const STAR_EXPLODE_SPIN_SPEED = 12; // 炸开时的额外转速（rad/s）
+const STAR_LIFT_DISTANCE = 8;       // 完全炸开时上升的距离
+const STAR_POSITION_DAMPING = 6;    // 升降的平滑速率
+
+// 每帧把手势的目标值平滑成当前的展开程度。
+// 平滑放在渲染循环里按 delta 计算，而不是在约 30fps 的摄像头循环里，这样与检测帧率、渲染帧率都无关。
+// 它是 Canvas 的第一个子元素，所以总在 TopStar / TreeParticles 读取之前执行。
+const ExpansionDriver: React.FC<SceneProps> = ({ sharedState }) => {
+  useFrame((_, delta) => {
+    const state = sharedState.current;
+    state.expansion = dampExpansion(state.expansion, state.targetExpansion, delta);
+  });
+  return null;
+};
 
 // A glowing 3D 5-Pointed Star on top
 const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
@@ -46,24 +64,26 @@ const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
     bevelSegments: 4
   }), []);
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
     if(!groupRef.current) return;
 
     // 1. Idle rotation
-    groupRef.current.rotation.y += 0.01;
+    groupRef.current.rotation.y += delta * STAR_IDLE_SPIN_SPEED;
     groupRef.current.rotation.z = Math.sin(state.clock.elapsedTime) * 0.05;
-    
+
     // 2. React to Expansion
     const expansion = sharedState.current.expansion;
-    
+
     // Move Up when expanding
-    const targetY = baseY + expansion * 8;
-    
-    // Simple lerp for smooth movement
-    groupRef.current.position.y += (targetY - groupRef.current.position.y) * 0.1;
+    const targetY = baseY + expansion * STAR_LIFT_DISTANCE;
+
+    // Smooth movement, frame-rate independent
+    groupRef.current.position.y = THREE.MathUtils.damp(
+      groupRef.current.position.y, targetY, STAR_POSITION_DAMPING, delta
+    );
 
     // Spin faster when exploding
-    groupRef.current.rotation.y += expansion * 0.2;
+    groupRef.current.rotation.y += delta * expansion * STAR_EXPLODE_SPIN_SPEED;
   });
 
   return (
@@ -97,6 +117,9 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
       className="w-full h-full bg-black"
     >
       <color attach="background" args={['#010101']} />
+
+      {/* 手势目标值 → 当前展开程度的逐帧平滑（必须排在读取它的组件之前） */}
+      <ExpansionDriver sharedState={sharedState} />
       
       {/* Dynamic Environment - Background Stars */}
       <Stars radius={100} depth={50} count={7000} factor={4} saturation={0} fade speed={1} />
@@ -129,13 +152,17 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
       <ambientLight intensity={0.4} color="#ffeebb" />
       
       {/* 2. Key Light (Front Right) - Main warm illumination */}
-      <spotLight 
-        position={[10, 20, 10]} 
-        angle={0.3} 
-        penumbra={1} 
-        intensity={800} 
-        color="#ffddaa" 
-        castShadow 
+      {/* 默认 512 的阴影贴图对 14 个单位高的树太粗，会出块状阴影 */}
+      <spotLight
+        position={[10, 20, 10]}
+        angle={0.3}
+        penumbra={1}
+        intensity={800}
+        color="#ffddaa"
+        castShadow
+        shadow-mapSize={[2048, 2048]}
+        shadow-bias={-0.0002}
+        shadow-normalBias={0.02}
       />
       
       {/* 3. Back Light 1 (Back Left) - Ensures the back isn't dark */}
@@ -153,13 +180,29 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
         <TreeParticles sharedState={sharedState} />
       </group>
       
-      {/* Floor reflection effect */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -8, 0]} receiveShadow>
+      {/* 环境贴图：由几块自发光面板程序化生成，不依赖外部 HDR 文件。
+          银星、丝带、金球这些高 metalness 材质全靠它才有反射。
+          贴图是在原点捕获的，所以面板的位置决定了它在贴图里的仰角：
+          全部放在仰角 50° 以上（相机最高时地面映到的仰角不超过 43°），
+          这样接近镜面的地面不会把面板原样映出来，保持原来的纯黑，
+          而球体的法线朝向四面八方，照样能反射到它们 */}
+      <Environment resolution={256} frames={1}>
+        {/* 顶灯：实心圆盘，朝下 */}
+        <Lightformer form="circle" intensity={3} color="#ffddaa" position={[0, 12, 0]} scale={20} />
+        {/* 四周斜上方的暖色面板，等强度对称摆放，不随相机方位变化 */}
+        <Lightformer form="rect" intensity={2} color="#ffcc88" position={[0, 12, -7]} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={2} color="#ffaa55" position={[7, 12, 0]} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={2} color="#ffcc88" position={[-7, 12, 0]} scale={[8, 3, 1]} />
+        <Lightformer form="rect" intensity={2} color="#ffeebb" position={[0, 12, 7]} scale={[8, 3, 1]} />
+      </Environment>
+
+      {/* Floor reflection effect。地面在 y = -9，正好接住树底（粒子最低点 -7 + 整体偏移 -2） */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]} receiveShadow>
         <planeGeometry args={[100, 100]} />
-        <meshStandardMaterial 
-            color="#050505" 
-            roughness={0.05} 
-            metalness={0.9} 
+        <meshStandardMaterial
+            color="#050505"
+            roughness={0.05}
+            metalness={0.9}
         />
       </mesh>
 
@@ -173,6 +216,8 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
         />
         <Noise opacity={0.05} />
         <Vignette eskil={false} offset={0.1} darkness={1.0} />
+        {/* Canvas 关闭了 MSAA（后期处理链路用不到），由 SMAA 负责消除几何边缘的锯齿 */}
+        <SMAA />
       </EffectComposer>
 
       <OrbitControls 

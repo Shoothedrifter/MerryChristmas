@@ -12,8 +12,7 @@ export default function App() {
   // The Three.js loop will read from this ref.
   const sharedState = useRef<SharedState>({
     expansion: 0,
-    rotationSpeed: 1,
-    hasHands: false
+    targetExpansion: 0
   });
 
   const handleStart = useCallback(() => {

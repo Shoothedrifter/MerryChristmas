@@ -1,7 +1,9 @@
-import React, { useMemo, useRef, useLayoutEffect } from 'react';
+import React, { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { SharedState } from '../types';
+import { computeParticleTarget } from '../utils/particleMotion';
+import { sampleConeHeight } from '../utils/particleDistribution';
 
 interface TreeParticlesProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -13,27 +15,29 @@ const PARTICLE_COUNT = 1500;
 export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => {
   // We need multiple instanced meshes for different materials/shapes
   const foliageRef = useRef<THREE.InstancedMesh>(null); // Green Cubes
-  
+
   // New: Silver Star Flakes
-  const silverStarRef = useRef<THREE.InstancedMesh>(null); 
-  
+  const silverStarRef = useRef<THREE.InstancedMesh>(null);
+
   // Gift Components
   const giftRef = useRef<THREE.InstancedMesh>(null);    // Red Cubes (Gifts)
   const ribbon1Ref = useRef<THREE.InstancedMesh>(null); // Ribbon Band 1
   const ribbon2Ref = useRef<THREE.InstancedMesh>(null); // Ribbon Band 2
-  
+
   const snowRef = useRef<THREE.InstancedMesh>(null);    // White Cubes
   const ornamentRef = useRef<THREE.InstancedMesh>(null);// Gold Spheres
   const lightRef = useRef<THREE.InstancedMesh>(null);   // Large Glowing Spheres
 
   // Reusable object for matrix calculations
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  // 每帧复用的目标位置缓冲区，避免在渲染循环里反复分配 Vector3
+  const targetPosition = useMemo(() => new THREE.Vector3(), []);
 
   // Generate 5-pointed star shape for the flakes
   const starFlakeShape = useMemo(() => {
     const shape = new THREE.Shape();
     const spikes = 5;
-    const outerRadius = 0.7; 
+    const outerRadius = 0.7;
     const innerRadius = 0.3;
 
     shape.moveTo(0, outerRadius);
@@ -45,7 +49,7 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
     shape.closePath();
     return shape;
   }, []);
-  
+
   // Define Particle Data
   const particles = useMemo(() => {
     const temp = [];
@@ -54,11 +58,12 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
 
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       // 1. Cone Position Logic
-      const y = Math.random() * height; // 0 to height
+      // 按体积均匀采样高度，避免树顶比树底更密
+      const y = sampleConeHeight() * height; // 0 to height
       // Shape curve: wider at bottom, pointy at top
       const progress = y / height;
       const coneRadius = baseRadius * (1 - progress);
-      
+
       const r = coneRadius * Math.sqrt(Math.random());
       const theta = Math.random() * Math.PI * 2;
 
@@ -73,8 +78,8 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
 
       // Adjusted probabilities to include silver stars
       if (rand < 0.45) {
-          type = 'foliage'; 
-          scale = Math.random() * 0.4 + 0.3; 
+          type = 'foliage';
+          scale = Math.random() * 0.4 + 0.3;
       } else if (rand < 0.55) {
           // New: Silver Star Flakes (approx 10%)
           type = 'silverStar';
@@ -90,17 +95,16 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
           scale = Math.random() * 0.25 + 0.15;
       } else {
           type = 'light'; // Large Glowing Spheres
-          scale = Math.random() * 0.25 + 0.25; 
+          scale = Math.random() * 0.25 + 0.25;
       }
 
       // Explosion/Breathing direction
       const explodeDir = new THREE.Vector3(x, finalY * 0.2, z).normalize().multiplyScalar(Math.random() * 10 + 5);
 
-      temp.push({ 
-        pos: new THREE.Vector3(x, finalY, z), 
+      temp.push({
         originalPos: new THREE.Vector3(x, finalY, z),
-        rot: [Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI], 
-        scale, 
+        rot: [Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI],
+        scale,
         type,
         explodeDir,
         phase: Math.random() * Math.PI * 2 // For individual animation timing
@@ -109,87 +113,39 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
     return temp;
   }, []);
 
-  // Initial Placement
-  useLayoutEffect(() => {
-    let counts = { foliage: 0, silverStar: 0, gift: 0, snow: 0, ornament: 0, light: 0 };
-
-    particles.forEach((p) => {
-      dummy.position.copy(p.pos);
-      dummy.rotation.set(p.rot[0], p.rot[1], p.rot[2]);
-      dummy.scale.set(p.scale, p.scale, p.scale);
-      dummy.updateMatrix();
-
-      if (p.type === 'foliage' && foliageRef.current) {
-          foliageRef.current.setMatrixAt(counts.foliage++, dummy.matrix);
-      } else if (p.type === 'silverStar' && silverStarRef.current) {
-          silverStarRef.current.setMatrixAt(counts.silverStar++, dummy.matrix);
-      } else if (p.type === 'gift') {
-          // Update Gift Box
-          if(giftRef.current) giftRef.current.setMatrixAt(counts.gift, dummy.matrix);
-          // Update Ribbons (They share the same transform as the box)
-          if(ribbon1Ref.current) ribbon1Ref.current.setMatrixAt(counts.gift, dummy.matrix);
-          if(ribbon2Ref.current) ribbon2Ref.current.setMatrixAt(counts.gift, dummy.matrix);
-          counts.gift++;
-      } else if (p.type === 'snow' && snowRef.current) {
-          snowRef.current.setMatrixAt(counts.snow++, dummy.matrix);
-      } else if (p.type === 'ornament' && ornamentRef.current) {
-          ornamentRef.current.setMatrixAt(counts.ornament++, dummy.matrix);
-      } else if (p.type === 'light' && lightRef.current) {
-          lightRef.current.setMatrixAt(counts.light++, dummy.matrix);
-      }
-    });
-
-    if (foliageRef.current) foliageRef.current.instanceMatrix.needsUpdate = true;
-    if (silverStarRef.current) silverStarRef.current.instanceMatrix.needsUpdate = true;
-    
-    if (giftRef.current) giftRef.current.instanceMatrix.needsUpdate = true;
-    if (ribbon1Ref.current) ribbon1Ref.current.instanceMatrix.needsUpdate = true;
-    if (ribbon2Ref.current) ribbon2Ref.current.instanceMatrix.needsUpdate = true;
-    
-    if (snowRef.current) snowRef.current.instanceMatrix.needsUpdate = true;
-    if (ornamentRef.current) ornamentRef.current.instanceMatrix.needsUpdate = true;
-    if (lightRef.current) lightRef.current.instanceMatrix.needsUpdate = true;
-  }, [particles, dummy]);
-
   // Animation Loop
+  // 不需要单独的初始放置：这个循环在首帧渲染之前就会执行，并写入全部实例矩阵
   useFrame((state) => {
     if (!sharedState.current) return;
     const expansion = sharedState.current.expansion;
     const time = state.clock.elapsedTime;
-    
+
     let counts = { foliage: 0, silverStar: 0, gift: 0, snow: 0, ornament: 0, light: 0 };
 
     particles.forEach((p) => {
       // 1. Calculate Target Position
       const floatY = Math.sin(time * 0.5 + p.phase) * 0.1;
-      
-      const targetPos = p.originalPos.clone().add(
-        p.explodeDir.clone().multiplyScalar(expansion * 3.0)
-      );
-      
-      if (expansion > 0.01) {
-          const angle = expansion * Math.PI * 2;
-          targetPos.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle * (p.pos.y * 0.1));
-      }
 
-      dummy.position.copy(targetPos);
+      computeParticleTarget(p.originalPos, p.explodeDir, expansion, targetPosition);
+
+      dummy.position.copy(targetPosition);
       dummy.position.y += floatY;
 
       // 2. Rotation
       // Rotate stars a bit faster to catch light
       const rotationSpeed = p.type === 'silverStar' ? 0.5 : 0.1;
-      
+
       dummy.rotation.set(
-        p.rot[0] + time * rotationSpeed, 
-        p.rot[1] + time * rotationSpeed, 
+        p.rot[0] + time * rotationSpeed,
+        p.rot[1] + time * rotationSpeed,
         p.rot[2]
       );
-      
+
       // 3. Scale
       const pulseSpeed = p.type === 'light' ? 3 : 1;
       const pulseIntensity = p.type === 'light' ? 0.2 : 0.05;
       const scalePulse = p.scale * (1 + Math.sin(time * pulseSpeed + p.phase) * pulseIntensity);
-      
+
       dummy.scale.set(scalePulse, scalePulse, scalePulse);
       dummy.updateMatrix();
 
@@ -214,7 +170,7 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
 
     if (foliageRef.current) foliageRef.current.instanceMatrix.needsUpdate = true;
     if (silverStarRef.current) silverStarRef.current.instanceMatrix.needsUpdate = true;
-    
+
     if (giftRef.current) giftRef.current.instanceMatrix.needsUpdate = true;
     if (ribbon1Ref.current) ribbon1Ref.current.instanceMatrix.needsUpdate = true;
     if (ribbon2Ref.current) ribbon2Ref.current.instanceMatrix.needsUpdate = true;
@@ -232,7 +188,7 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
         {/* Updated color to Pine Green: #1E5935 */}
         <meshStandardMaterial color="#1E5935" roughness={0.7} metalness={0.1} />
       </instancedMesh>
-      
+
       {/* 2. Silver Star Flakes */}
       <instancedMesh ref={silverStarRef} args={[undefined, undefined, PARTICLE_COUNT]} castShadow receiveShadow>
          <extrudeGeometry args={[starFlakeShape, { depth: 0.05, bevelEnabled: false }]} />
@@ -255,7 +211,7 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
          <boxGeometry args={[0.25, 1.05, 1.05]} />
          <meshStandardMaterial color="#FFD700" roughness={0.3} metalness={0.8} />
       </instancedMesh>
-      
+
       {/* 4. Snow: White/Silver Cubes */}
       <instancedMesh ref={snowRef} args={[undefined, undefined, PARTICLE_COUNT]} castShadow receiveShadow>
         <boxGeometry args={[1, 1, 1]} />
@@ -267,14 +223,14 @@ export const TreeParticles: React.FC<TreeParticlesProps> = ({ sharedState }) => 
         <sphereGeometry args={[0.8, 16, 16]} />
         <meshStandardMaterial color="#FFD700" roughness={0.1} metalness={0.9} />
       </instancedMesh>
-      
+
       {/* 6. Lights: Large Glowing Warm Spheres */}
       <instancedMesh ref={lightRef} args={[undefined, undefined, PARTICLE_COUNT]}>
         <sphereGeometry args={[0.8, 32, 32]} />
-        <meshStandardMaterial 
-            color="#FFDD88" 
-            emissive="#FFAA00" 
-            emissiveIntensity={3} 
+        <meshStandardMaterial
+            color="#FFDD88"
+            emissive="#FFAA00"
+            emissiveIntensity={3}
             toneMapped={false}
         />
       </instancedMesh>

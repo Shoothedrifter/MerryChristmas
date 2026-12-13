@@ -19,15 +19,9 @@ export const HandTracker: React.FC<HandTrackerProps> = ({ onReady, onError, shar
     const init = async () => {
       try {
         const vision = new VisionService((expansion, hasHands) => {
-          // Update the shared ref without triggering React re-renders for performance
-          
-          const current = sharedState.current.expansion;
-          const target = hasHands ? expansion : 0; // Reset if no hands
-          
-          // Smooth Lerp: current + (target - current) * factor
-          // Increased factor to 0.2 for snappier response (Fist needs to feel immediate)
-          sharedState.current.expansion = current + (target - current) * 0.2;
-          sharedState.current.hasHands = hasHands;
+          // 只记录目标值，不在这里做平滑：平滑放在渲染循环里按帧间隔计算（见 Scene 的 ExpansionDriver），
+          // 这样既不触发 React 重渲染，也不受摄像头检测帧率影响
+          sharedState.current.targetExpansion = hasHands ? expansion : 0; // Reset if no hands
         });
 
         visionServiceRef.current = vision;
