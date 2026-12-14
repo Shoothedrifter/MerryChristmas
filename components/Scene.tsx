@@ -1,185 +1,103 @@
-import React, { useRef, useMemo } from 'react';
-import { Canvas, useFrame } from '@react-three/fiber';
-import { OrbitControls, Stars, Float, Sparkles, Environment, Lightformer } from '@react-three/drei';
-import { EffectComposer, Bloom, Vignette, Noise, SMAA } from '@react-three/postprocessing';
-import { TreeParticles } from './TreeParticles';
+import React, { useRef, useMemo, useState, useLayoutEffect } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei';
+import { EffectComposer, SelectiveBloom, ToneMapping, Vignette, SMAA } from '@react-three/postprocessing';
+import { ToneMappingMode } from 'postprocessing';
+import { TreePoints } from './TreePoints';
+import { SpiralLights } from './SpiralLights';
+import { StarDust } from './StarDust';
+import { TopStar } from './TopStar';
+import { Ornaments } from './Ornaments';
+import { CameraFraming } from './CameraFraming';
+import { PointerInteraction } from './PointerInteraction';
 import { SharedState } from '../types';
 import { dampExpansion } from '../utils/smoothing';
+import { resolveExpansionTarget } from '../utils/pointerInteraction';
+import { BLOOM_LAYER } from '../utils/particleConstants';
+import { CAMERA_FOV } from '../utils/framing';
 import * as THREE from 'three';
 
 interface SceneProps {
   sharedState: React.MutableRefObject<SharedState>;
 }
 
-interface TopStarProps {
-  sharedState: React.MutableRefObject<SharedState>;
-}
-
-// 树顶星各项运动速度都按「每秒」计，乘上帧间隔 delta 后与帧率无关
-const STAR_IDLE_SPIN_SPEED = 0.6;   // 待机自转（rad/s）
-const STAR_EXPLODE_SPIN_SPEED = 12; // 炸开时的额外转速（rad/s）
-const STAR_LIFT_DISTANCE = 8;       // 完全炸开时上升的距离
-const STAR_POSITION_DAMPING = 6;    // 升降的平滑速率
-
-// 每帧把手势的目标值平滑成当前的展开程度。
+// 每帧把目标值平滑成当前的展开程度。目标值取手势和指针按住的较大值，两种输入可以叠加。
 // 平滑放在渲染循环里按 delta 计算，而不是在约 30fps 的摄像头循环里，这样与检测帧率、渲染帧率都无关。
-// 它是 Canvas 的第一个子元素，所以总在 TopStar / TreeParticles 读取之前执行。
+// 它是 Canvas 的第一个子元素，所以总在 TopStar / TreePoints 读取之前执行。
 const ExpansionDriver: React.FC<SceneProps> = ({ sharedState }) => {
   useFrame((_, delta) => {
     const state = sharedState.current;
-    state.expansion = dampExpansion(state.expansion, state.targetExpansion, delta);
+    state.expansion = dampExpansion(state.expansion, resolveExpansionTarget(state.targetExpansion, state.pointerTarget), delta);
   });
   return null;
 };
 
-// A glowing 3D 5-Pointed Star on top
-const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
-  const groupRef = useRef<THREE.Group>(null);
-  const baseY = 6;
-
-  // Generate 5-pointed star shape
-  const starShape = useMemo(() => {
-    const shape = new THREE.Shape();
-    const spikes = 5;
-    // Reduced size to avoid blocking UI text
-    const outerRadius = 0.65;
-    const innerRadius = 0.28;
-
-    // Start at top point
-    shape.moveTo(0, outerRadius);
-    for (let i = 1; i < spikes * 2; i++) {
-      const angle = (Math.PI / spikes) * i;
-      const radius = (i % 2 === 0) ? outerRadius : innerRadius;
-      shape.lineTo(Math.sin(angle) * radius, Math.cos(angle) * radius);
-    }
-    shape.closePath();
-    return shape;
-  }, []);
-
-  const extrudeSettings = useMemo(() => ({
-    depth: 0.25, // Thinner star for smaller scale
-    bevelEnabled: true,
-    bevelThickness: 0.05,
-    bevelSize: 0.05,
-    bevelSegments: 4
-  }), []);
-
-  useFrame((state, delta) => {
-    if(!groupRef.current) return;
-
-    // 1. Idle rotation
-    groupRef.current.rotation.y += delta * STAR_IDLE_SPIN_SPEED;
-    groupRef.current.rotation.z = Math.sin(state.clock.elapsedTime) * 0.05;
-
-    // 2. React to Expansion
-    const expansion = sharedState.current.expansion;
-
-    // Move Up when expanding
-    const targetY = baseY + expansion * STAR_LIFT_DISTANCE;
-
-    // Smooth movement, frame-rate independent
-    groupRef.current.position.y = THREE.MathUtils.damp(
-      groupRef.current.position.y, targetY, STAR_POSITION_DAMPING, delta
-    );
-
-    // Spin faster when exploding
-    groupRef.current.rotation.y += delta * expansion * STAR_EXPLODE_SPIN_SPEED;
-  });
-
+// 反射地板。地面在 y = -9，正好接住树底（粒子最低点 -7 + 整体偏移 -2）。
+// three r163 起，材质直接吃 scene.environment 时 material.envMapIntensity 会被 scene.environmentIntensity 覆盖
+//（WebGLRenderer.setProgram 每帧重设），想让地板不吃环境光只能显式把同一张 envMap 绑到材质上再把强度归零——
+// 否则 roughness=1 的地板会把 Environment 里的暖色 Lightformer 面板平均成一片棕色。
+// Environment 在 useLayoutEffect 里写入 scene.environment，本组件在 JSX 里排在它后面，挂载时就读得到。
+// mixStrength=400：drei 的倒影是乘在反照率上的（#050505 ≈ 0.0015），不放大几百倍就看不见。
+const Floor: React.FC = () => {
+  const scene = useThree((state) => state.scene);
+  const [envMap, setEnvMap] = useState<THREE.Texture | null>(null);
+  useLayoutEffect(() => { setEnvMap(scene.environment); }, [scene]);
   return (
-    <group ref={groupRef} position={[0, 6, 0]}>
-      <Float speed={2} rotationIntensity={0.5} floatIntensity={0.5}>
-         <mesh>
-            <extrudeGeometry args={[starShape, extrudeSettings]} />
-            <meshStandardMaterial 
-                color="#FFD700" 
-                emissive="#FFAA00" 
-                emissiveIntensity={4} 
-                toneMapped={false} 
-                roughness={0.1}
-                metalness={0.8}
-            />
-         </mesh>
-         {/* Warm localized light for the star */}
-         <pointLight distance={20} intensity={8} color="#FFD700" />
-      </Float>
-    </group>
+    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]}>
+      <planeGeometry args={[100, 100]} />
+      <MeshReflectorMaterial
+        blur={[400, 100]}
+        resolution={512}
+        mixBlur={1}
+        mixStrength={400}
+        roughness={1}
+        depthScale={1.2}
+        color="#050505"
+        metalness={0.5}
+        envMap={envMap}
+        envMapIntensity={0}
+      />
+    </mesh>
   );
 };
 
 export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
+  // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
+  const ambientRef = useRef<THREE.AmbientLight>(null);
+  const bloomLights = useMemo(() => [ambientRef], []);
   return (
     <Canvas
-      shadows
       dpr={[1, 2]}
-      camera={{ position: [0, 2, 18], fov: 40 }}
-      gl={{ antialias: false, toneMapping: THREE.ReinhardToneMapping, toneMappingExposure: 1.5 }}
+      // 16:9 的初值，挂载后 CameraFraming 会按实际视口重算
+      camera={{ fov: CAMERA_FOV, near: 0.1, far: 300, position: [0, -0.25, 34.58] }}
+      // 自定义 shader 直接输出 HDR，tone mapping 交给后期链里的 ToneMapping 做
+      gl={{ antialias: false, toneMapping: THREE.NoToneMapping }}
       className="w-full h-full bg-black"
     >
       <color attach="background" args={['#010101']} />
 
       {/* 手势目标值 → 当前展开程度的逐帧平滑（必须排在读取它的组件之前） */}
       <ExpansionDriver sharedState={sharedState} />
-      
-      {/* Dynamic Environment - Background Stars */}
-      <Stars radius={100} depth={50} count={7000} factor={4} saturation={0} fade speed={1} />
-      
-      {/* Warm Ambient Sparkles - Adds warmth and "magical dust" around the tree */}
-      <Sparkles 
-        count={2000} 
-        scale={[30, 30, 30]} 
-        size={4} 
-        speed={0.4} 
-        opacity={0.5}
-        color="#ffdd88" 
-      />
+      {/* 指针按住 = 散开，没有摄像头时的备选输入 */}
+      <PointerInteraction sharedState={sharedState} />
 
-      {/* Intense Core Sparkles - Brighter near the tree */}
-      <Sparkles 
-        count={500} 
-        scale={[12, 18, 12]} 
-        size={6} 
-        speed={0.8} 
-        opacity={0.8}
-        color="#ffaa00" 
-      />
+      {/* 背景星尘：远 / 中 / 近三层，替换掉 drei 的 Stars 和 Sparkles */}
+      <StarDust />
 
-      <fog attach="fog" args={['#010101', 10, 50]} />
-
-      {/* --- 360 Degree Lighting Setup --- */}
-      
-      {/* 1. Base Ambient - Warmer and brighter to prevent pitch black shadows */}
-      <ambientLight intensity={0.4} color="#ffeebb" />
-      
-      {/* 2. Key Light (Front Right) - Main warm illumination */}
-      {/* 默认 512 的阴影贴图对 14 个单位高的树太粗，会出块状阴影 */}
-      <spotLight
-        position={[10, 20, 10]}
-        angle={0.3}
-        penumbra={1}
-        intensity={800}
-        color="#ffddaa"
-        castShadow
-        shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0002}
-        shadow-normalBias={0.02}
-      />
-      
-      {/* 3. Back Light 1 (Back Left) - Ensures the back isn't dark */}
+      {/* 灯光只留三盏：只照亮礼物、装饰球和树顶星这些实体（粒子云和光带是自发光的 shader） */}
+      <ambientLight ref={ambientRef} intensity={0.4} color="#ffeebb" />
+      <spotLight position={[10, 20, 10]} angle={0.3} penumbra={1} intensity={800} color="#ffddaa" />
       <pointLight position={[-10, 10, -10]} intensity={400} color="#ffcc88" />
 
-      {/* 4. Back Light 2 (Back Right) - Uniform coverage */}
-      <pointLight position={[10, 5, -10]} intensity={400} color="#ffaa55" />
-
-      {/* 5. Fill Light (Front Left) - Softer fill */}
-      <pointLight position={[-15, 0, 10]} intensity={200} color="#ffeedd" />
-
-      {/* The Tree */}
-      <group rotation={[0, 0, 0]}>
-        <TopStar sharedState={sharedState} />
-        <TreeParticles sharedState={sharedState} />
+      {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
+      <group position={[0, -2, 0]}>
+        <TreePoints sharedState={sharedState} />
+        <Ornaments sharedState={sharedState} />
+        <SpiralLights sharedState={sharedState} />
       </group>
-      
+      {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移 */}
+      <TopStar sharedState={sharedState} />
+
       {/* 环境贴图：由几块自发光面板程序化生成，不依赖外部 HDR 文件。
           银星、丝带、金球这些高 metalness 材质全靠它才有反射。
           贴图是在原点捕获的，所以面板的位置决定了它在贴图里的仰角：
@@ -196,39 +114,30 @@ export const Scene: React.FC<SceneProps> = ({ sharedState }) => {
         <Lightformer form="rect" intensity={2} color="#ffeebb" position={[0, 12, 7]} scale={[8, 3, 1]} />
       </Environment>
 
-      {/* Floor reflection effect。地面在 y = -9，正好接住树底（粒子最低点 -7 + 整体偏移 -2） */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]} receiveShadow>
-        <planeGeometry args={[100, 100]} />
-        <meshStandardMaterial
-            color="#050505"
-            roughness={0.05}
-            metalness={0.9}
-        />
-      </mesh>
+      {/* 反射地板，必须排在 Environment 后面（见 Floor 里的说明） */}
+      <Floor />
 
-      {/* Post Processing for the "Glamour" look */}
-      <EffectComposer enableNormalPass={false}>
-        <Bloom 
-          luminanceThreshold={1.2} 
-          mipmapBlur 
-          intensity={1.0} 
-          radius={0.4} 
+      {/* 后期链：SelectiveBloom 只对 BLOOM_LAYER 层的物体发光（粒子云 + 光带），星尘和实体不受影响；
+          粒子云输出的是 HDR，先 bloom 再做 ACES tone mapping */}
+      {/* multisampling={0}：之前没显式关，实际一直开着 4x MSAA 再叠 SMAA */}
+      <EffectComposer multisampling={0} enableNormalPass={false}>
+        <SelectiveBloom
+          selectionLayer={BLOOM_LAYER}
+          lights={bloomLights}
+          luminanceThreshold={1.0}
+          luminanceSmoothing={0.1}
+          mipmapBlur
+          intensity={0.9}
+          radius={0.7}
         />
-        <Noise opacity={0.05} />
-        <Vignette eskil={false} offset={0.1} darkness={1.0} />
+        <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        <Vignette offset={0.15} darkness={0.9} />
         {/* Canvas 关闭了 MSAA（后期处理链路用不到），由 SMAA 负责消除几何边缘的锯齿 */}
         <SMAA />
       </EffectComposer>
 
-      <OrbitControls 
-        enablePan={false} 
-        minPolarAngle={Math.PI / 2.5} 
-        maxPolarAngle={Math.PI / 1.8}
-        minDistance={10}
-        maxDistance={30}
-        autoRotate={true}
-        autoRotateSpeed={0.5}
-      />
+      {/* 相机构图 + 轨道控制：距离、目标高度按视口算，整棵树完整可见 */}
+      <CameraFraming />
     </Canvas>
   );
 };

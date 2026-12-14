@@ -25,6 +25,7 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, status, errorMess
             <p className="text-gray-300 max-w-md text-center mx-auto mb-6 leading-relaxed font-serif">
               Allow camera access to interact with the tree. <br/>
               Use your hands to control the magic.
+              <span className="block mt-4 text-yellow-700/80 text-sm">No camera? Press and hold anywhere to scatter the tree.</span>
             </p>
             <button
               onClick={onStart}
@@ -48,7 +49,8 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, status, errorMess
         {status === 'error' && (
           <div className="bg-red-900/50 border border-red-500 p-4 rounded max-w-md">
             <p className="text-red-200">{errorMessage}</p>
-            <button 
+            <p className="mt-2 text-xs text-red-300/80">No camera needed: press and hold anywhere to scatter the tree.</p>
+            <button
                 onClick={onStart} 
                 className="mt-4 text-xs uppercase tracking-widest text-red-300 hover:text-white underline"
             >

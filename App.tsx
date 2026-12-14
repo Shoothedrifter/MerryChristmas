@@ -1,5 +1,6 @@
 import React, { useState, useRef, useCallback } from 'react';
 import { Scene } from './components/Scene';
+import { SceneBoundary } from './components/SceneBoundary';
 import { HandTracker } from './components/HandTracker';
 import { UIOverlay } from './components/UIOverlay';
 import { SharedState } from './types';
@@ -12,7 +13,8 @@ export default function App() {
   // The Three.js loop will read from this ref.
   const sharedState = useRef<SharedState>({
     expansion: 0,
-    targetExpansion: 0
+    targetExpansion: 0,
+    pointerTarget: 0
   });
 
   const handleStart = useCallback(() => {
@@ -33,7 +35,9 @@ export default function App() {
     <div className="relative w-full h-screen bg-black">
       {/* 3D Scene Background */}
       <div className="absolute inset-0 z-0">
-        <Scene sharedState={sharedState} />
+        <SceneBoundary>
+          <Scene sharedState={sharedState} />
+        </SceneBoundary>
       </div>
 
       {/* UI Overlay */}

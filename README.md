@@ -46,6 +46,7 @@ Browsers only expose the camera in a secure context, so open the app through `lo
 | --- | --- |
 | Open hand | The tree expands and bursts apart. The more open the hand, the further it expands |
 | Close fist, or move your hand out of frame | The tree returns to its original shape |
+| Press and hold (mouse or touch) | The tree scatters while held and reforms when released, no camera needed |
 | Drag / scroll | Orbit and zoom the camera (it also rotates slowly on its own) |
 
 ## Scripts
@@ -58,29 +59,40 @@ Browsers only expose the camera in a secure context, so open the app through `lo
 | `npm run typecheck` | Type-check the project in strict mode |
 | `npm test` | Run the unit tests |
 
-The unit tests cover the pure logic in `services/` and `utils/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle motion and sampling. The rendering layer has no tests.
+The unit tests cover the pure logic in `services/` and `utils/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle distribution and attributes, the spiral and framing math, ornament placement and pointer state. The rendering layer has no tests.
 
 ## Project Structure
 
 ```
 App.tsx                     App state: idle, loading, active or error
 components/
-  Scene.tsx                 Scene, lights, environment map, post-processing, star on top
-  TreeParticles.tsx         The instanced particles that make up the tree
+  Scene.tsx                 Scene, lights, reflective floor, post-processing (selective bloom, tone mapping)
+  SceneBoundary.tsx         Error boundary: shows a message instead of a blank page when WebGL is unavailable
+  CameraFraming.tsx         Fits the whole tree into the viewport at any aspect ratio and drives OrbitControls
+  TreePoints.tsx            The tree as a 50,000-point GPU particle cloud (static positions, motion in the vertex shader)
+  SpiralLights.tsx          Two golden light ribbons that spiral around the tree
+  StarDust.tsx              Three layers of background star dust (far, mid, near)
+  Ornaments.tsx             Seven gifts and 24 ornament balls
+  TopStar.tsx               The glowing star on top
+  PointerInteraction.tsx    Press-and-hold input (mouse / touch) that works without a camera
   HandTracker.tsx           Requests the camera and starts the vision service
   UIOverlay.tsx             Title, start button, status and error messages
 services/
   visionService.ts          MediaPipe HandLandmarker wrapper and detection loop
   handGeometry.ts           Turns hand landmarks into an openness value from 0 to 1
   mediapipeConfig.ts        MediaPipe version and asset URLs
-utils/                      Pure functions: smoothing, particle motion, cone sampling
+shaders/                    GLSL sources: simplex noise, tree points, spiral lights, star dust
+utils/                      Pure functions: smoothing, particle distribution and attributes, spiral, framing, ornaments, pointer state
 ```
 
 ## How It Works
 
 1. `HandTracker` asks for the camera and `VisionService` creates a MediaPipe `HandLandmarker`. It tries the GPU delegate first and falls back to CPU when the GPU one is unavailable.
 2. On every frame, the detected hand landmarks are converted into an expansion value from 0 (fist) to 1 (open hand). Hands detected with a confidence below 0.5 are ignored, and a frame without a usable hand counts as 0.
-3. The render loop eases the tree towards that target using the frame time, so the motion looks the same at any frame rate.
+3. The render loop eases the tree towards that target using the frame time, so the motion looks the same at any frame rate. Pressing and holding the pointer (mouse or touch) sets the same target to 1, so the tree can be scattered without a camera.
+4. The tree is a single `THREE.Points` with 50,000 particles. Their positions come from a tiered pine-branch distribution, generated once and uploaded as static attributes. The vertex shader moves each particle along its own direction through a simplex-noise field, with a per-particle delay so the tree bursts open instead of shifting as one block. Only `uTime` and `uExpansion` change per frame; no geometry is rewritten on the CPU.
+5. Only the tree, the spiral lights and the star are on the bloom layer, so the glow hugs them without blowing out the gifts, the floor or the background dust.
+6. The camera distance and target are computed from the viewport's aspect ratio, so the whole tree, the star and the gifts stay inside a safe area below the title on both wide and tall screens.
 
 If the camera stream is not ready within 10 seconds, the app shows an error with a retry button instead of staying on the loading screen.
 
