@@ -1,62 +1,126 @@
 import { describe, expect, it } from 'vitest';
+import { Quaternion, Vector3 } from 'three';
 import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
-  BALL_ALONG_MIN, BALL_ALONG_STEP, BALL_ALONG_STEPS, BALL_COUNT, BALL_RADIUS_MAX, GIFT_COUNT, GIFT_OUTER_LIMIT, GIFT_RADIUS_MAX, GIFT_RADIUS_MIN,
-  ORNAMENT_SCATTER_DISTANCE, generateGifts, generateOrnamentBalls, scatterPosition, scatterScale,
+  BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_OUTER_COUNT, GIFT_OUTER_LIMIT,
+  GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE, SNOWMAN_COUNT, SNOWMAN_SIZE,
+  generateGifts, generateOrnamentBalls, generateTreeHangers,
+  hangerRotation, scatterPosition, scatterScale,
+  type TreeHanger,
 } from './ornaments';
 
-const r2 = (p: [number, number, number]) => Math.hypot(p[0], p[2]);
+type P = readonly [number, number, number];
+const r2 = (p: P) => Math.hypot(p[0], p[2]);
+const dist = (a: P, b: P) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const DEG = Math.PI / 180;
+// 多组种子跑一遍，避免某种子恰好没碰到
+const SEEDS = Array.from({ length: 20 }, (_, i) => 1000 + i);
+
+// 断言 q 挂在枝条外侧：等于某个枝轴点沿水平径向再向外推 HANGER_OUTWARD_OFFSET（枝条本身是斜的，
+// 所以不能只量到枝轴的垂直距离）
+const expectOnBranchEdge = (q: P, alongMin: number, alongMax: number) => {
+  let best = Infinity;
+  for (let t = 0; t < TIER_COUNT; t++)
+    for (let j = 0; j < getTierParams(t).branchCount; j++)
+      for (let k = 0; k <= 100; k++) {
+        const p = sampleBranchPoint(t, j, alongMin + ((alongMax - alongMin) * k) / 100);
+        const hl = Math.hypot(p[0], p[2]);
+        const hx = hl < 1e-6 ? 1 : p[0] / hl;
+        const hz = hl < 1e-6 ? 0 : p[2] / hl;
+        best = Math.min(best, Math.hypot(q[0] - (p[0] + hx * HANGER_OUTWARD_OFFSET), q[1] - p[1], q[2] - (p[2] + hz * HANGER_OUTWARD_OFFSET)));
+      }
+  expect(best, `点 (${q}) 不在枝条外缘 [${alongMin}, ${alongMax}]：离最近的"枝轴 + 外推"点 ${best}`).toBeLessThanOrEqual(0.05);
+};
+// 水平方向夹角：facing 的水平分量和该点径向的夹角（弧度，wrap 到 [0, π]）
+const yawFromRadial = (h: TreeHanger) => {
+  const radial = Math.atan2(h.position[2], h.position[0]);
+  let diff = Math.atan2(h.facing[2], h.facing[0]) - radial;
+  if (diff > Math.PI) diff -= 2 * Math.PI;
+  if (diff < -Math.PI) diff += 2 * Math.PI;
+  return Math.abs(diff);
+};
+// 方位角排序后相邻间隔的最小值（含首尾）
+const minAngleGap = (angles: number[]) => {
+  const sorted = [...angles].sort((a, b) => a - b);
+  let gap = Infinity;
+  for (let i = 0; i < sorted.length; i++) {
+    gap = Math.min(gap, i === sorted.length - 1 ? sorted[0] + 2 * Math.PI - sorted[i] : sorted[i + 1] - sorted[i]);
+  }
+  return gap;
+};
 
 describe('generateGifts', () => {
   const gifts = generateGifts(createSeededRandom(2026));
-  it('7 个，尺寸 0.8–1.3，底面坐在 y = −7', () => {
+  const inner = gifts.slice(0, GIFT_INNER_COUNT);
+  const outer = gifts.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
+  const stacked = gifts.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
+  it('20 个 = 内圈 6 + 外圈 10 + 叠放 4', () => {
     expect(gifts).toHaveLength(GIFT_COUNT);
-    for (const g of gifts) {
-      expect(g.size).toBeGreaterThanOrEqual(0.8);
-      expect(g.size).toBeLessThanOrEqual(1.3);
-      expect(g.position[1]).toBeCloseTo(-7 + g.size / 2, 10);
+    expect(GIFT_COUNT).toBe(20);
+    expect(GIFT_INNER_COUNT + GIFT_OUTER_COUNT + GIFT_STACKED_COUNT).toBe(GIFT_COUNT);
+  });
+  it('内圈：大盒 1.0–1.4，中心半径 2.7–3.6，底面坐在地面 y = −7', () => {
+    for (const g of inner) {
+      for (const s of g.scale) { expect(s).toBeGreaterThanOrEqual(1.0 * 0.65 - 1e-9); expect(s).toBeLessThanOrEqual(1.4 * 1.35 + 1e-9); }
+      expect(r2(g.position)).toBeGreaterThanOrEqual(2.7 - 1e-9);
+      expect(r2(g.position)).toBeLessThanOrEqual(3.6 + 1e-9);
+      expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
     }
   });
-  it('中心半径 4.0–5.8，外缘（含对角）≤ 6.5', () => {
-    for (const g of gifts) {
-      const d = r2(g.position);
-      expect(d).toBeGreaterThanOrEqual(GIFT_RADIUS_MIN - 1e-9);
-      expect(d).toBeLessThanOrEqual(GIFT_RADIUS_MAX + 1e-9);
-      expect(d + (g.size / 2) * Math.SQRT2).toBeLessThanOrEqual(GIFT_OUTER_LIMIT + 1e-9);
+  it('外圈：中小盒 0.7–1.1，中心半径 5.3–6.0，底面坐在地面', () => {
+    for (const g of outer) {
+      for (const s of g.scale) { expect(s).toBeGreaterThanOrEqual(0.7 * 0.65 - 1e-9); expect(s).toBeLessThanOrEqual(1.1 * 1.35 + 1e-9); }
+      expect(r2(g.position)).toBeGreaterThanOrEqual(5.3 - 1e-9);
+      expect(r2(g.position)).toBeLessThanOrEqual(6.0 + 1e-9);
+      expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
     }
   });
-  it('大致均匀分布：相邻两个的方位角至少相隔 2π/7 − 0.3', () => {
-    const angles = gifts.map((g) => Math.atan2(g.position[2], g.position[0])).sort((a, b) => a - b);
-    for (let i = 0; i < angles.length; i++) {
-      const gap = i === angles.length - 1 ? angles[0] + 2 * Math.PI - angles[i] : angles[i + 1] - angles[i];
-      expect(gap).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_COUNT - 0.3 - 1e-9);
+  it('每个盒子的外缘（含对角）都不超过 6.5', () => {
+    for (const g of gifts) {
+      expect(r2(g.position) + (Math.hypot(g.scale[0], g.scale[2]) / 2)).toBeLessThanOrEqual(GIFT_OUTER_LIMIT + 1e-9);
     }
+  });
+  it('叠放：立方体 0.55–0.8，坐在内圈某个盒子顶面中心附近，颜色和底盒不同，底盒互不重复', () => {
+    const bases = new Set<P>();
+    for (const s of stacked) {
+      expect(s.scale[0]).toBe(s.scale[1]);
+      expect(s.scale[2]).toBe(s.scale[1]);
+      expect(s.scale[0]).toBeGreaterThanOrEqual(0.55 - 1e-9);
+      expect(s.scale[0]).toBeLessThanOrEqual(0.8 + 1e-9);
+      const bottom = s.position[1] - s.scale[1] / 2;
+      const base = inner.find((g) => Math.abs(bottom - (-7 + g.scale[1])) < 1e-9);
+      expect(base, `叠放盒子 (${s.position}) 底面 ${bottom} 没有贴着任何内圈盒子的顶面`).toBeDefined();
+      expect(dist([s.position[0], 0, s.position[2]], [base!.position[0], 0, base!.position[2]])).toBeLessThanOrEqual(0.12 + 1e-9);
+      expect(s.colorIndex).not.toBe(base!.colorIndex);
+      bases.add(base!.position);
+    }
+    expect(bases.size).toBe(GIFT_STACKED_COUNT);
+  });
+  it('两圈各自大致均匀：内圈相邻方位角 ≥ 2π/6 − 0.35，外圈 ≥ 2π/10 − 0.4', () => {
+    const angle = (g: { position: P }) => Math.atan2(g.position[2], g.position[0]);
+    expect(minAngleGap(inner.map(angle))).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_INNER_COUNT - 0.35 - 1e-9);
+    expect(minAngleGap(outer.map(angle))).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_OUTER_COUNT - 0.4 - 1e-9);
   });
   it('确定性', () => expect(generateGifts(createSeededRandom(2026))).toEqual(gifts));
 });
 
 describe('generateOrnamentBalls', () => {
   const balls = generateOrnamentBalls(createSeededRandom(2027));
-  it('24 个，半径 0.18–0.25，金色约 70%', () => {
+  it('48 个，半径 0.16–0.28', () => {
     expect(balls).toHaveLength(BALL_COUNT);
-    for (const b of balls) { expect(b.radius).toBeGreaterThanOrEqual(0.18); expect(b.radius).toBeLessThanOrEqual(BALL_RADIUS_MAX); }
-    const gold = balls.filter((b) => b.gold).length / BALL_COUNT;
-    expect(gold).toBeGreaterThan(0.55);
-    expect(gold).toBeLessThan(0.85);
+    expect(BALL_COUNT).toBe(48);
+    for (const b of balls) { expect(b.radius).toBeGreaterThanOrEqual(BALL_RADIUS_MIN - 1e-9); expect(b.radius).toBeLessThanOrEqual(BALL_RADIUS_MAX + 1e-9); }
   });
-  it('挂在枝条外缘：每个球到某个 along ∈ {0.75, 0.8, …, 0.95} 的枝轴点距离 ≤ 0.3', () => {
-    for (const b of balls) {
-      let attached = false;
-      for (let t = 0; t < TIER_COUNT && !attached; t++)
-        for (let j = 0; j < getTierParams(t).branchCount && !attached; j++)
-          for (let k = 0; k < BALL_ALONG_STEPS && !attached; k++) {
-            const p = sampleBranchPoint(t, j, BALL_ALONG_MIN + k * BALL_ALONG_STEP);
-            if (Math.hypot(p[0] - b.position[0], p[1] - b.position[1], p[2] - b.position[2]) <= 0.3) attached = true;
-          }
-      expect(attached, `球 (${b.position}) 不在任何枝条外缘`).toBe(true);
-    }
+  it('配色固定：金 20 / 银 7 / 红 13 / 白 8，金银是金属、红白是哑光', () => {
+    const count = (color: string) => balls.filter((b) => b.color === color).length;
+    expect(count('gold')).toBe(20);
+    expect(count('silver')).toBe(7);
+    expect(count('red')).toBe(13);
+    expect(count('white')).toBe(8);
+    for (const b of balls) expect(b.finish).toBe(b.color === 'gold' || b.color === 'silver' ? 'metal' : 'matte');
   });
+  it('挂在枝条外侧 75%–95%', () => { for (const b of balls) expectOnBranchEdge(b.position, 0.75, 0.95); });
   it('都在树包围盒内', () => {
     for (const b of balls) {
       expect(r2(b.position)).toBeLessThanOrEqual(TREE_BOUNDS_RADIUS + BALL_RADIUS_MAX + 1e-9);
@@ -65,6 +129,113 @@ describe('generateOrnamentBalls', () => {
     }
   });
   it('确定性', () => expect(generateOrnamentBalls(createSeededRandom(2027))).toEqual(balls));
+  it('传入 avoid 时每个球离这些点至少 0.85', () => {
+    for (const seed of SEEDS) {
+      const random = createSeededRandom(seed);
+      const { bows, snowflakes, snowmen } = generateTreeHangers(random);
+      const occupied = [...bows, ...snowflakes, ...snowmen].map((h) => h.position);
+      for (const b of generateOrnamentBalls(random, occupied)) {
+        for (const p of occupied) expect(dist(b.position, p), `球 (${b.position}) 离挂件 (${p}) 太近`).toBeGreaterThanOrEqual(0.85 - 1e-9);
+      }
+    }
+  });
+});
+
+describe('generateTreeHangers', () => {
+  const hangers = generateTreeHangers(createSeededRandom(2028));
+  const all = [...hangers.bows, ...hangers.snowflakes, ...hangers.snowmen];
+  it('蝴蝶结 10 / 雪花 12 / 雪人 6', () => {
+    expect(hangers.bows).toHaveLength(BOW_COUNT);
+    expect(hangers.snowflakes).toHaveLength(SNOWFLAKE_COUNT);
+    expect(hangers.snowmen).toHaveLength(SNOWMAN_COUNT);
+    expect([BOW_COUNT, SNOWFLAKE_COUNT, SNOWMAN_COUNT]).toEqual([10, 12, 6]);
+  });
+  it('尺寸在各自范围内：蝴蝶结 [0.75, 1.0]、雪花 [0.6, 1.3]、雪人 [0.8, 1.0]', () => {
+    const inRange = (list: TreeHanger[], range: readonly [number, number]) => {
+      for (const h of list) { expect(h.size).toBeGreaterThanOrEqual(range[0] - 1e-9); expect(h.size).toBeLessThanOrEqual(range[1] + 1e-9); }
+    };
+    expect(BOW_SIZE).toEqual([0.75, 1.0]);
+    expect(SNOWFLAKE_SIZE).toEqual([0.6, 1.3]);
+    expect(SNOWMAN_SIZE).toEqual([0.8, 1.0]);
+    inRange(hangers.bows, BOW_SIZE);
+    inRange(hangers.snowflakes, SNOWFLAKE_SIZE);
+    inRange(hangers.snowmen, SNOWMAN_SIZE);
+  });
+  it('任意两个挂件（含不同种类）中心距 ≥ 1.1，多组种子都不穿插', () => {
+    for (const seed of SEEDS) {
+      const { bows, snowflakes, snowmen } = generateTreeHangers(createSeededRandom(seed));
+      const list = [...bows, ...snowflakes, ...snowmen];
+      for (let i = 0; i < list.length; i++)
+        for (let j = i + 1; j < list.length; j++)
+          expect(dist(list[i].position, list[j].position), `种子 ${seed}：挂件 ${i} 和 ${j} 距离 ${dist(list[i].position, list[j].position)}`).toBeGreaterThanOrEqual(1.1 - 1e-9);
+    }
+  });
+  it('facing 是单位向量且不朝下', () => {
+    for (const h of all) {
+      expect(Math.hypot(...h.facing)).toBeCloseTo(1, 10);
+      expect(h.facing[1]).toBeGreaterThanOrEqual(0);
+    }
+  });
+  it('正面朝枝条径向：水平偏转蝴蝶结 ≤ 20°、雪花 ≤ 55°、雪人 0', () => {
+    for (const h of hangers.bows) expect(yawFromRadial(h)).toBeLessThanOrEqual(20 * DEG + 1e-9);
+    for (const h of hangers.snowflakes) expect(yawFromRadial(h)).toBeLessThanOrEqual(55 * DEG + 1e-9);
+    for (const h of hangers.snowmen) expect(yawFromRadial(h)).toBeLessThanOrEqual(1e-9);
+  });
+  it('roll 范围：蝴蝶结 ±25°、雪花 ±15°、雪人不转', () => {
+    for (const h of hangers.bows) expect(Math.abs(h.roll)).toBeLessThanOrEqual(25 * DEG + 1e-9);
+    for (const h of hangers.snowflakes) expect(Math.abs(h.roll)).toBeLessThanOrEqual(15 * DEG + 1e-9);
+    for (const h of hangers.snowmen) expect(h.roll).toBeCloseTo(0, 10);
+  });
+  it('都挂在枝条外侧 85%–100%', () => { for (const h of all) expectOnBranchEdge(h.position, 0.85, 1.0); });
+  it('确定性', () => expect(generateTreeHangers(createSeededRandom(2028))).toEqual(hangers));
+});
+
+describe('hangerRotation', () => {
+  const out = new Quaternion();
+  const axis = (q: Quaternion, v: [number, number, number]) => new Vector3(...v).applyQuaternion(q);
+  const expectDir = (v: Vector3, expected: P) => {
+    expect(v.x).toBeCloseTo(expected[0], 10);
+    expect(v.y).toBeCloseTo(expected[1], 10);
+    expect(v.z).toBeCloseTo(expected[2], 10);
+  };
+  it('正面朝 +z：local Z → +z，local Y 朝上，local X → +x', () => {
+    const q = hangerRotation([0, 0, 1], 0, out);
+    expect(q).toBe(out);
+    expectDir(axis(q, [0, 0, 1]), [0, 0, 1]);
+    expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
+    expectDir(axis(q, [1, 0, 0]), [1, 0, 0]);
+  });
+  it('正面朝 −z：local Y 仍然朝上（不能倒过来）', () => {
+    const q = hangerRotation([0, 0, -1], 0, out);
+    expectDir(axis(q, [0, 0, 1]), [0, 0, -1]);
+    expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
+    expectDir(axis(q, [1, 0, 0]), [-1, 0, 0]);
+  });
+  it('正面朝 ±x：local Y 朝上', () => {
+    for (const sign of [1, -1]) {
+      const q = hangerRotation([sign, 0, 0], 0, out);
+      expectDir(axis(q, [0, 0, 1]), [sign, 0, 0]);
+      expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
+    }
+  });
+  it('斜向（含 −z 侧）：local Z 对准 facing，local Y 尽量朝上且和 facing 垂直', () => {
+    // −z 侧的斜向最容易被最短旋转甩歪（spike 里蝴蝶结就是这样倒了一半），必须覆盖
+    for (const f of [[0.6, 0.3, 0.7], [-0.7, 0.2, -0.7], [0.7, 0.25, -0.7], [-0.6, 0.2, 0.8], [0, 0.3, -1]]) {
+      const len = Math.hypot(...f);
+      const facing: P = [f[0] / len, f[1] / len, f[2] / len];
+      const q = hangerRotation(facing, 0, out);
+      const z = axis(q, [0, 0, 1]);
+      expectDir(z, facing);
+      const y = axis(q, [0, 1, 0]);
+      expect(y.y, `facing ${f} 时 local Y 的 y 分量 ${y.y}`).toBeGreaterThan(0.9);
+      expect(y.dot(z)).toBeCloseTo(0, 10);
+    }
+  });
+  it('roll 绕法线转：正面朝 +z 时 roll 90° 把 local Y 转到 −x', () => {
+    const q = hangerRotation([0, 0, 1], 90 * DEG, out);
+    expectDir(axis(q, [0, 0, 1]), [0, 0, 1]);
+    expectDir(axis(q, [0, 1, 0]), [-1, 0, 0]);
+  });
 });
 
 describe('scatterScale / scatterPosition', () => {
