@@ -2,12 +2,12 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TIER_COUNT, getTierParams, sampleBranchPoint } from './particleDistribution';
 
 // ─── 礼物盒 ───
-// 20 个堆在树底：外圈 10 个中小盒、内圈 6 个大盒、4 个小盒歪着叠在内圈大盒子上。
-// 三种 GLB 模型（见 components/Ornaments.tsx）：酒红星星方盒 / 香槟高盒 / 红宝石扁盒，颜色和蝴蝶结都在模型里。
-export const GIFT_COUNT = 20;
-export const GIFT_OUTER_COUNT = 10;
-export const GIFT_INNER_COUNT = 6;
-export const GIFT_STACKED_COUNT = 4;
+// 28 个堆在树底：外圈 16 个中小盒、内圈 7 个大盒、5 个小盒歪着叠在内圈大盒子上。
+// 三种 GLB 模型（见 components/Ornaments.tsx）：星星方盒 / 高盒 / 扁盒，丝带和点缀在模型里，包装纸按 GIFT_VARIANTS 换色。
+export const GIFT_COUNT = 28;
+export const GIFT_OUTER_COUNT = 16;
+export const GIFT_INNER_COUNT = 7;
+export const GIFT_STACKED_COUNT = 5;
 export const GIFT_OUTER_LIMIT = 6.5; // 礼物盒外缘（含对角）的半径上限，对应 TREE_BOUNDS.radius
 // 树底 y = −7（TREE_HEIGHT 14，轴心在 0），礼物盒底面坐在地面上
 const TREE_BASE_Y = -7;
@@ -20,16 +20,36 @@ export const GIFT_MODEL_BOX: ReadonlyArray<readonly [number, number, number]> = 
 ];
 export type GiftModel = 0 | 1 | 2;
 
-// 外圈：中心半径 5.3–6.0、缩放 0.7–1.0；内圈：2.7–3.6、缩放 1.0–1.3；叠放：0.45–0.6
+// 包装纸颜色变体：hex = null 用模型原色（酒红 / 香槟 / 红宝石），否则替换包装纸的 color，丝带和点缀不动；
+// key 是色系，叠放的小盒按它和底盒错开（酒红 / 红宝石同属 red，金黄 / 香槟同属 gold，只看 hex 会漏掉这两种撞色）
+// 暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值；高盒是酒红丝带，暖白配红正好是旧版的搭配
+export interface GiftPaper {
+  key: 'red' | 'green' | 'gold' | 'ivory';
+  hex: string | null;
+}
+export const GIFT_VARIANTS: ReadonlyArray<readonly GiftPaper[]> = [
+  [
+    { key: 'red', hex: null }, // 酒红
+    { key: 'green', hex: '#1E7A4A' }, // 墨绿
+    { key: 'gold', hex: '#D4AF37' }, // 金黄
+    { key: 'ivory', hex: '#F2E6CC' }, // 暖白
+  ], // 方盒，金丝带 + 烫金星
+  [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }], // 高盒：香槟 / 墨绿 / 暖白，酒红丝带
+  [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }], // 扁盒：红宝石 / 墨绿 / 暖白，金丝带
+];
+
+// 外圈：中心半径 5.3–6.0、缩放 0.95–1.45；内圈：2.7–3.6、缩放 1.3–1.85；叠放：0.7–1.0
+//（方盒宽 0.88，内圈缩放 1.3–1.85 时宽度是 1.15–1.6，比最早程序化立方体的 1.0–1.4 再大一圈）
 const OUTER_RADIUS: readonly [number, number] = [5.3, 6.0];
-const OUTER_SIZE: readonly [number, number] = [0.7, 1.0];
+const OUTER_SIZE: readonly [number, number] = [0.95, 1.45];
 const INNER_RADIUS: readonly [number, number] = [2.7, 3.6];
-const INNER_SIZE: readonly [number, number] = [1.0, 1.3];
-const STACK_SIZE: readonly [number, number] = [0.45, 0.6];
-// 每圈各种模型的配额（方 / 高 / 扁），打乱后按序分配
-const INNER_QUOTA: readonly GiftModel[] = [0, 0, 1, 1, 2, 2];
-const OUTER_QUOTA: readonly GiftModel[] = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2];
-// 叠放的小盒用方盒或高盒（扁盒太矮，叠上去看不出是盒子）
+const INNER_SIZE: readonly [number, number] = [1.3, 1.85];
+const STACK_SIZE: readonly [number, number] = [0.7, 1.0];
+// 每圈各（模型, 变体）的配额，打乱后按序分配：两圈合计红 7 / 绿 6 / 黄 5 / 暖白 5，三种暖白都出现
+type GiftKey = readonly [model: GiftModel, variant: number];
+const INNER_QUOTA: readonly GiftKey[] = [[0, 0], [0, 1], [0, 2], [1, 0], [1, 2], [2, 0], [2, 1]];
+const OUTER_QUOTA: readonly GiftKey[] = [[0, 0], [0, 0], [0, 1], [0, 2], [0, 3], [0, 3], [1, 0], [1, 0], [1, 1], [1, 1], [1, 2], [2, 0], [2, 0], [2, 0], [2, 1], [2, 2]];
+// 叠放的小盒用方盒或高盒（扁盒太矮，叠上去看不出是盒子），颜色和底盒错开
 const STACK_MODELS: readonly GiftModel[] = [0, 1];
 // 叠放盒中心到底盒中心的距离 = 底盒在该方向半宽 × 这个比例，让小盒歪到底盒一侧、蝴蝶结露出另一侧
 const STACK_OFFSET_RATIO = 0.6;
@@ -39,6 +59,7 @@ export interface Gift {
   scale: [number, number, number]; // 盒体尺寸（已含模型比例和统一缩放）
   rotationY: number;
   model: GiftModel;
+  variant: number; // 包装纸变体在 GIFT_VARIANTS[model] 里的索引
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -54,12 +75,13 @@ function shuffle<T>(arr: T[], random: () => number): T[] {
 export function generateGifts(random: () => number = Math.random): Gift[] {
   const gifts: Gift[] = [];
   // 一圈盒子：角度等分加抖动，大盒往里收，保证含对角的外缘不超过 GIFT_OUTER_LIMIT
-  const ring = (count: number, angleOffset: number, jitter: number, radius: readonly [number, number], size: readonly [number, number], quota: readonly GiftModel[]) => {
-    const models = shuffle([...quota], random);
+  const ring = (count: number, angleOffset: number, jitter: number, radius: readonly [number, number], size: readonly [number, number], quota: readonly GiftKey[]) => {
+    const keys = shuffle([...quota], random);
     for (let i = 0; i < count; i++) {
+      const [model, variant] = keys[i];
       const angle = (2 * Math.PI * i) / count + angleOffset + (random() - 0.5) * jitter;
       const s = lerp(size[0], size[1], random());
-      const box = GIFT_MODEL_BOX[models[i]];
+      const box = GIFT_MODEL_BOX[model];
       const halfDiagonal = (s * Math.hypot(box[0], box[2])) / 2;
       const rMax = Math.min(radius[1], GIFT_OUTER_LIMIT - halfDiagonal);
       const r = lerp(Math.min(radius[0], rMax), rMax, random());
@@ -67,7 +89,8 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
         position: [Math.cos(angle) * r, TREE_BASE_Y + (s * box[1]) / 2, Math.sin(angle) * r],
         scale: [s * box[0], s * box[1], s * box[2]],
         rotationY: random() * Math.PI,
-        model: models[i],
+        model,
+        variant,
       });
     }
   };
@@ -89,6 +112,10 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
     const s = lerp(STACK_SIZE[0], STACK_SIZE[1], random());
     const box = GIFT_MODEL_BOX[stackModels[k]];
     const rotationY = base.rotationY + (random() - 0.5) * 0.7;
+    // 颜色和底盒错开：在色系和底盒不同的变体里随机挑一个（叠放模型是方盒 / 高盒，去掉一个色系至少还剩两个）
+    const baseKey = GIFT_VARIANTS[base.model][base.variant].key;
+    const candidates = GIFT_VARIANTS[stackModels[k]].flatMap((paper, v) => (paper.key === baseKey ? [] : [v]));
+    const variant = candidates[Math.floor(random() * candidates.length)];
     // 沿底盒的 x 或 z 轴偏，再按底盒朝向转到世界坐标（绕 y 轴：x' = x cos + z sin，z' = −x sin + z cos）
     const local = random() < 0.5 ? [base.scale[0] * STACK_OFFSET_RATIO * 0.5, 0] : [0, base.scale[2] * STACK_OFFSET_RATIO * 0.5];
     const cos = Math.cos(base.rotationY);
@@ -100,6 +127,7 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
       scale: [s * box[0], s * box[1], s * box[2]],
       rotationY,
       model: stackModels[k],
+      variant,
     });
   }
   return gifts;

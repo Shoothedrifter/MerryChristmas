@@ -4,8 +4,8 @@ import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
   BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
-  GIFT_OUTER_LIMIT, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE, SNOWMAN_COUNT,
-  SNOWMAN_SIZE, generateGifts, generateOrnamentBalls, generateTreeHangers,
+  GIFT_OUTER_LIMIT, GIFT_STACKED_COUNT, GIFT_VARIANTS, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
+  SNOWMAN_COUNT, SNOWMAN_SIZE, generateGifts, generateOrnamentBalls, generateTreeHangers,
   hangerRotation, scatterPosition, scatterScale,
   type Gift, type TreeHanger,
 } from './ornaments';
@@ -40,14 +40,10 @@ const yawFromRadial = (h: TreeHanger) => {
   if (diff < -Math.PI) diff += 2 * Math.PI;
   return Math.abs(diff);
 };
-// 方位角排序后相邻间隔的最小值（含首尾）
-const minAngleGap = (angles: number[]) => {
+// 方位角排序后相邻间隔（含首尾），调用方取最小 / 最大
+const angleGaps = (angles: number[]) => {
   const sorted = [...angles].sort((a, b) => a - b);
-  let gap = Infinity;
-  for (let i = 0; i < sorted.length; i++) {
-    gap = Math.min(gap, i === sorted.length - 1 ? sorted[0] + 2 * Math.PI - sorted[i] : sorted[i + 1] - sorted[i]);
-  }
-  return gap;
+  return sorted.map((a, i) => (i === sorted.length - 1 ? sorted[0] + 2 * Math.PI - a : sorted[i + 1] - a));
 };
 
 describe('generateGifts', () => {
@@ -57,19 +53,55 @@ describe('generateGifts', () => {
   const stacked = gifts.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
   // 从盒体 x 宽反推统一缩放：三个轴应该是同一个缩放 × 各自的模型尺寸
   const scaleFactor = (g: Gift) => g.scale[0] / GIFT_MODEL_BOX[g.model][0];
-  it('20 个 = 内圈 6 + 外圈 10 + 叠放 4', () => {
+  // 包装纸色系（GIFT_VARIANTS 里的 key）
+  const paperKey = (g: Gift) => GIFT_VARIANTS[g.model][g.variant].key;
+  // 按（模型, 变体）计数，key 形如 "0:2"
+  const tally = (list: Gift[]) => {
+    const counts: Record<string, number> = {};
+    for (const g of list) counts[`${g.model}:${g.variant}`] = (counts[`${g.model}:${g.variant}`] ?? 0) + 1;
+    return counts;
+  };
+  // 从叠放盒的底面高度找内圈底盒
+  const findBase = (s: Gift, innerList: readonly Gift[] = inner) => innerList.find((g) => Math.abs(s.position[1] - s.scale[1] / 2 - (-7 + g.scale[1])) < 1e-9);
+  // 盒子中心的方位角
+  const angle = (g: Gift) => Math.atan2(g.position[2], g.position[0]);
+  it('28 个 = 内圈 7 + 外圈 16 + 叠放 5', () => {
     expect(gifts).toHaveLength(GIFT_COUNT);
-    expect(GIFT_COUNT).toBe(20);
+    expect(GIFT_COUNT).toBe(28);
+    expect([GIFT_INNER_COUNT, GIFT_OUTER_COUNT, GIFT_STACKED_COUNT]).toEqual([7, 16, 5]);
     expect(GIFT_INNER_COUNT + GIFT_OUTER_COUNT + GIFT_STACKED_COUNT).toBe(GIFT_COUNT);
   });
-  it('模型配额固定（多种子）：内圈 方 2 / 高 2 / 扁 2，外圈 方 4 / 高 3 / 扁 3，叠放 方 2 / 高 2（扁盒太矮不叠）', () => {
+  it('每个 variant 都在 GIFT_VARIANTS[model] 范围内（多种子）', () => {
+    for (const seed of SEEDS) for (const g of generateGifts(createSeededRandom(seed))) {
+      expect(Number.isInteger(g.variant), `种子 ${seed} 盒子 variant ${g.variant}`).toBe(true);
+      expect(g.variant, `种子 ${seed} 模型 ${g.model} 的 variant`).toBeGreaterThanOrEqual(0);
+      expect(g.variant, `种子 ${seed} 模型 ${g.model} 的 variant`).toBeLessThan(GIFT_VARIANTS[g.model].length);
+    }
+  });
+  it('（模型, 变体）配额固定（多种子）：内圈 7 种各 1，外圈 方 2/1/1/2 · 高 2/2/1 · 扁 3/1/1，叠放 方 3 / 高 2（扁盒太矮不叠）', () => {
     for (const seed of SEEDS) {
       const all = generateGifts(createSeededRandom(seed));
-      const tally = (list: Gift[]) => [0, 1, 2].map((m) => list.filter((g) => g.model === m).length);
-      expect(tally(all.slice(0, GIFT_INNER_COUNT)), `种子 ${seed} 内圈`).toEqual([2, 2, 2]);
-      expect(tally(all.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT)), `种子 ${seed} 外圈`).toEqual([4, 3, 3]);
-      expect(tally(all.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT)), `种子 ${seed} 叠放`).toEqual([2, 2, 0]);
+      expect(tally(all.slice(0, GIFT_INNER_COUNT)), `种子 ${seed} 内圈`).toEqual({ '0:0': 1, '0:1': 1, '0:2': 1, '1:0': 1, '1:2': 1, '2:0': 1, '2:1': 1 });
+      expect(tally(all.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT)), `种子 ${seed} 外圈`).toEqual({
+        '0:0': 2, '0:1': 1, '0:2': 1, '0:3': 2, '1:0': 2, '1:1': 2, '1:2': 1, '2:0': 3, '2:1': 1, '2:2': 1,
+      });
+      // 叠放的颜色是随机错开的，只能按模型计数
+      expect([0, 1, 2].map((m) => all.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT).filter((g) => g.model === m).length), `种子 ${seed} 叠放`).toEqual([3, 2, 0]);
     }
+  });
+  it('两圈四色配额固定（按 GIFT_VARIANTS 的 key）：红 7 / 绿 6 / 黄 5 / 暖白 5', () => {
+    for (const seed of SEEDS) {
+      const keys = generateGifts(createSeededRandom(seed)).slice(0, GIFT_INNER_COUNT + GIFT_OUTER_COUNT).map(paperKey);
+      const count = (k: string) => keys.filter((x) => x === k).length;
+      expect([count('red'), count('green'), count('gold'), count('ivory')], `种子 ${seed}`).toEqual([7, 6, 5, 5]);
+    }
+  });
+  it('GIFT_VARIANTS 的变体数：方盒 4（酒红 / 墨绿 / 金黄 / 暖白）、高盒 3（香槟 / 墨绿 / 暖白）、扁盒 3（红宝石 / 墨绿 / 暖白），模型原色 hex 为 null', () => {
+    expect(GIFT_VARIANTS.map((vs) => vs.map((p) => [p.key, p.hex]))).toEqual([
+      [['red', null], ['green', '#1E7A4A'], ['gold', '#D4AF37'], ['ivory', '#F2E6CC']],
+      [['gold', null], ['green', '#1E7A4A'], ['ivory', '#F2E6CC']],
+      [['red', null], ['green', '#1E7A4A'], ['ivory', '#F2E6CC']],
+    ]);
   });
   it('盒体尺寸 = 模型尺寸 × 统一缩放，三个轴同一个缩放', () => {
     for (const g of gifts) {
@@ -77,19 +109,19 @@ describe('generateGifts', () => {
       for (const axis of [0, 1, 2] as const) expect(g.scale[axis], `盒子 (${g.position}) 轴 ${axis}`).toBeCloseTo(GIFT_MODEL_BOX[g.model][axis] * s, 10);
     }
   });
-  it('内圈：缩放 1.0–1.3，中心半径 2.7–3.6，底面坐在地面 y = −7', () => {
+  it('内圈：缩放 1.3–1.85，中心半径 2.7–3.6，底面坐在地面 y = −7', () => {
     for (const g of inner) {
-      expect(scaleFactor(g)).toBeGreaterThanOrEqual(1.0 - 1e-9);
-      expect(scaleFactor(g)).toBeLessThanOrEqual(1.3 + 1e-9);
+      expect(scaleFactor(g)).toBeGreaterThanOrEqual(1.3 - 1e-9);
+      expect(scaleFactor(g)).toBeLessThanOrEqual(1.85 + 1e-9);
       expect(r2(g.position)).toBeGreaterThanOrEqual(2.7 - 1e-9);
       expect(r2(g.position)).toBeLessThanOrEqual(3.6 + 1e-9);
       expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
     }
   });
-  it('外圈：缩放 0.7–1.0，中心半径 5.3–6.0，底面坐在地面', () => {
+  it('外圈：缩放 0.95–1.45，中心半径 5.3–6.0，底面坐在地面', () => {
     for (const g of outer) {
-      expect(scaleFactor(g)).toBeGreaterThanOrEqual(0.7 - 1e-9);
-      expect(scaleFactor(g)).toBeLessThanOrEqual(1.0 + 1e-9);
+      expect(scaleFactor(g)).toBeGreaterThanOrEqual(0.95 - 1e-9);
+      expect(scaleFactor(g)).toBeLessThanOrEqual(1.45 + 1e-9);
       expect(r2(g.position)).toBeGreaterThanOrEqual(5.3 - 1e-9);
       expect(r2(g.position)).toBeLessThanOrEqual(6.0 + 1e-9);
       expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
@@ -100,15 +132,14 @@ describe('generateGifts', () => {
       expect(r2(g.position) + (Math.hypot(g.scale[0], g.scale[2]) / 2)).toBeLessThanOrEqual(GIFT_OUTER_LIMIT + 1e-9);
     }
   });
-  it('叠放：方盒或高盒、缩放 0.45–0.6，底面贴着内圈某个盒子的顶面，歪到底盒顶面的一侧（偏离中心但没出顶面），朝向和底盒相近，底盒互不重复', () => {
+  it('叠放：方盒或高盒、缩放 0.7–1.0，底面贴着内圈某个盒子的顶面，歪到底盒顶面的一侧（偏离中心但没出顶面），朝向和底盒相近，底盒互不重复', () => {
     const bases = new Set<P>();
     for (const s of stacked) {
       expect([0, 1]).toContain(s.model);
-      expect(scaleFactor(s)).toBeGreaterThanOrEqual(0.45 - 1e-9);
-      expect(scaleFactor(s)).toBeLessThanOrEqual(0.6 + 1e-9);
-      const bottom = s.position[1] - s.scale[1] / 2;
-      const base = inner.find((g) => Math.abs(bottom - (-7 + g.scale[1])) < 1e-9);
-      expect(base, `叠放盒子 (${s.position}) 底面 ${bottom} 没有贴着任何内圈盒子的顶面`).toBeDefined();
+      expect(scaleFactor(s)).toBeGreaterThanOrEqual(0.7 - 1e-9);
+      expect(scaleFactor(s)).toBeLessThanOrEqual(1.0 + 1e-9);
+      const base = findBase(s);
+      expect(base, `叠放盒子 (${s.position}) 底面没有贴着任何内圈盒子的顶面`).toBeDefined();
       // 水平偏移转到底盒自己的坐标（绕 y 轴转 −rotationY）：lx 沿底盒的 x 轴、lz 沿底盒的 z 轴
       const dx = s.position[0] - base!.position[0];
       const dz = s.position[2] - base!.position[2];
@@ -127,10 +158,28 @@ describe('generateGifts', () => {
     }
     expect(bases.size).toBe(GIFT_STACKED_COUNT);
   });
-  it('两圈各自大致均匀：内圈相邻方位角 ≥ 2π/6 − 0.35，外圈 ≥ 2π/10 − 0.4', () => {
-    const angle = (g: { position: P }) => Math.atan2(g.position[2], g.position[0]);
-    expect(minAngleGap(inner.map(angle))).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_INNER_COUNT - 0.35 - 1e-9);
-    expect(minAngleGap(outer.map(angle))).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_OUTER_COUNT - 0.4 - 1e-9);
+  it('叠放的色系和底盒错开（多种子）：酒红 / 红宝石算同色，金黄 / 香槟算同色，不能只看 hex', () => {
+    for (const seed of SEEDS) {
+      const all = generateGifts(createSeededRandom(seed));
+      const innerNow = all.slice(0, GIFT_INNER_COUNT);
+      for (const s of all.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT)) {
+        const base = findBase(s, innerNow);
+        expect(base, `种子 ${seed} 叠放盒子 (${s.position}) 没有底盒`).toBeDefined();
+        expect(paperKey(s), `种子 ${seed} 叠放 (${s.position}) 和底盒 (${base!.position}) 同色系 ${paperKey(base!)}`).not.toBe(paperKey(base!));
+      }
+    }
+  });
+  // 内圈看最小间隔：7 个盒子抖动 0.35 的理论下界 2π/7 − 0.35 还是正数，且不会换序，20 个种子都在 0.58 以上。
+  // 外圈 16 个盒子抖动 0.4 的理论下界已经是负数（实现允许两个盒子几乎贴在同一角度，只是概率低，实际最小间隔
+  // 在 0.02–0.21 之间浮动），没有区分度；改看最大空档不超过理论上界 2π/16 + 0.4（正常 0.57–0.75，抖动放大就全超）
+  it('两圈各自大致均匀（多种子）：内圈相邻方位角 ≥ 2π/7 − 0.35，外圈最大空档 ≤ 2π/16 + 0.4', () => {
+    for (const seed of SEEDS) {
+      const g = generateGifts(createSeededRandom(seed));
+      const innerNow = g.slice(0, GIFT_INNER_COUNT);
+      const outerNow = g.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
+      expect(Math.min(...angleGaps(innerNow.map(angle))), `内圈 seed ${seed}`).toBeGreaterThanOrEqual((2 * Math.PI) / GIFT_INNER_COUNT - 0.35 - 1e-9);
+      expect(Math.max(...angleGaps(outerNow.map(angle))), `外圈 seed ${seed}`).toBeLessThanOrEqual((2 * Math.PI) / GIFT_OUTER_COUNT + 0.4 + 1e-9);
+    }
   });
   it('确定性', () => expect(generateGifts(createSeededRandom(2026))).toEqual(gifts));
 });

@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SharedState } from '../types';
 import {
   BOW_COUNT,
+  GIFT_VARIANTS,
   SNOWFLAKE_COUNT,
   SNOWMAN_COUNT,
   generateGifts,
@@ -113,6 +114,16 @@ const brightenGift = (parts: ModelPart[]) => {
   }
 };
 
+// 颜色变体：只换包装纸材质（GLB 材质名里带 "wrapping paper"），克隆一份改 color 和同色的自发光；
+// 丝带 / 标签 / 烫金图案不属于变体，直接共享原材质
+const recolorGiftPaper = (material: THREE.Material, color: string): THREE.Material => {
+  if (!material.name.includes('wrapping paper')) return material;
+  const mat = material.clone() as THREE.MeshStandardMaterial;
+  mat.color.set(color);
+  mat.emissive.copy(mat.color).multiplyScalar(GIFT_EMISSIVE);
+  return mat;
+};
+
 // 装饰球的配色：金为主，银 / 红 / 暖白点缀
 const BALL_COLORS: Record<BallColor, THREE.Color> = {
   gold: new THREE.Color('#FFD700'),
@@ -121,14 +132,14 @@ const BALL_COLORS: Record<BallColor, THREE.Color> = {
   white: new THREE.Color('#FFF4E0'),
 };
 
-// 树底的 20 个礼物盒（三种 GLB 模型）、枝上的 48 个装饰球、10 个蝴蝶结（GLB）、12 片雪花（GLB）、6 个小雪人（GLB）。
+// 树底的 28 个礼物盒（三种 GLB 模型 × 包装纸颜色变体）、枝上的 48 个装饰球、10 个蝴蝶结（GLB）、12 片雪花（GLB）、6 个小雪人（GLB）。
 // 每个 GLB primitive 一个 instancedMesh。挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵只在展开程度变化时重写，静止时 CPU 侧没有任何逐帧开销。
 export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
-  // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按模型分一组
-  const giftRefs = useRef<(THREE.InstancedMesh | null)[][]>(GIFT_MODEL_URL.map(() => []));
+  // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组
+  const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>(GIFT_VARIANTS.map((vs) => vs.map(() => [])));
   const bowRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const snowflakeRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const snowmanRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
@@ -137,16 +148,26 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
   const giftParts0 = useModelParts(GIFT_MODEL_URL[0], brightenGift);
   const giftParts1 = useModelParts(GIFT_MODEL_URL[1], brightenGift);
   const giftParts2 = useModelParts(GIFT_MODEL_URL[2], brightenGift);
-  const giftParts = [giftParts0, giftParts1, giftParts2];
   const bowParts = useModelParts(BOW_MODEL_URL);
   const snowflakeParts = useModelParts(SNOWFLAKE_MODEL_URL);
   const snowmanParts = useModelParts(SNOWMAN_MODEL_URL, normalizeSnowman);
 
   const gifts = useMemo(() => generateGifts(), []);
-  // 按模型分组，组内索引就是该模型 instancedMesh 的实例索引
-  const giftsByModel = useMemo(
-    () => GIFT_MODEL_URL.map((_, m) => gifts.filter((g) => g.model === m)),
+  // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
+  const giftsByKey = useMemo(
+    () => GIFT_VARIANTS.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
     [gifts],
+  );
+  // 每种模型每个变体一组 parts：原色直接用加载的，其他变体只换包装纸材质，几何共享
+  const giftVariantParts = useMemo(
+    () =>
+      GIFT_VARIANTS.map((variants, m) => {
+        const base = [giftParts0, giftParts1, giftParts2][m];
+        return variants.map((paper) =>
+          base?.map((p) => (paper.hex === null ? p : { geometry: p.geometry, material: recolorGiftPaper(p.material, paper.hex) })) ?? null,
+        );
+      }),
+    [giftParts0, giftParts1, giftParts2],
   );
   // 先放挂件（三种共用占用表互相避让），装饰球再避开它们
   const { metalBalls, matteBalls, bows, snowflakes, snowmen } = useMemo(() => {
@@ -197,16 +218,18 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
     // 礼物：外移、绕 y 轴转到各自朝向、整体缩放。GLB 原点在盒底中心而 position 是盒体中心，
     // 所以要往下挪半个盒高（随散开缩放一起变）。同一种模型的几个 primitive 共用一个矩阵
     const giftScale = scatterScale(1, e);
-    giftRefs.current.forEach((meshes, m) => {
-      giftsByModel[m].forEach((g, i) => {
-        scatterPosition(g.position, e, out);
-        position.fromArray(out);
-        position.y -= (g.scale[1] * giftScale) / 2;
-        euler.set(0, g.rotationY, 0);
-        quaternion.setFromEuler(euler);
-        scale.fromArray(g.scale).multiplyScalar(giftScale);
-        matrix.compose(position, quaternion, scale);
-        meshes.forEach((mesh) => mesh?.setMatrixAt(i, matrix));
+    giftRefs.current.forEach((byVariant, m) => {
+      byVariant.forEach((meshes, v) => {
+        giftsByKey[m][v].forEach((g, i) => {
+          scatterPosition(g.position, e, out);
+          position.fromArray(out);
+          position.y -= (g.scale[1] * giftScale) / 2;
+          euler.set(0, g.rotationY, 0);
+          quaternion.setFromEuler(euler);
+          scale.fromArray(g.scale).multiplyScalar(giftScale);
+          matrix.compose(position, quaternion, scale);
+          meshes.forEach((mesh) => mesh?.setMatrixAt(i, matrix));
+        });
       });
     });
     // 装饰球：外移 + 缩放，无旋转
@@ -238,7 +261,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
     writeHangers(snowmanRefs.current, snowmen);
     const dirty = [
       metalBallRef.current, matteBallRef.current,
-      ...giftRefs.current.flat(), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current,
+      ...giftRefs.current.flat(2), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current,
     ];
     for (const mesh of dirty) {
       if (mesh) mesh.instanceMatrix.needsUpdate = true;
@@ -247,19 +270,21 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
 
   return (
     <group>
-      {/* 礼物盒：三种 GLB 模型，每个 primitive 一个 instancedMesh，同一种共用矩阵 */}
-      {GIFT_MODEL_URL.map((_, m) =>
-        giftParts[m]?.map((part, i) => (
-          <instancedMesh
-            key={`gift-${m}-${i}`}
-            ref={(mesh) => {
-              giftRefs.current[m][i] = mesh;
-            }}
-            args={[undefined, undefined, giftsByModel[m].length]}
-            geometry={part.geometry}
-            material={part.material}
-          />
-        )),
+      {/* 礼物盒：三种 GLB 模型 × 颜色变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
+      {GIFT_VARIANTS.map((variants, m) =>
+        variants.map((_, v) =>
+          giftVariantParts[m]?.[v]?.map((part, i) => (
+            <instancedMesh
+              key={`gift-${m}-${v}-${i}`}
+              ref={(mesh) => {
+                giftRefs.current[m][v][i] = mesh;
+              }}
+              args={[undefined, undefined, giftsByKey[m][v].length]}
+              geometry={part.geometry}
+              material={part.material}
+            />
+          )),
+        ),
       )}
       {/* 装饰球：单位球，半径靠实例缩放；金属和哑光分两个材质。
           金属球 roughness 不能太低：环境贴图只有几块面板，镜面反射会在球面上留下一块亮斑，远看像小碟子 */}
