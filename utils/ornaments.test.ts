@@ -3,11 +3,11 @@ import { Quaternion, Vector3 } from 'three';
 import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
-  BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_OUTER_COUNT, GIFT_OUTER_LIMIT,
-  GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE, SNOWMAN_COUNT, SNOWMAN_SIZE,
-  generateGifts, generateOrnamentBalls, generateTreeHangers,
+  BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
+  GIFT_OUTER_LIMIT, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE, SNOWMAN_COUNT,
+  SNOWMAN_SIZE, generateGifts, generateOrnamentBalls, generateTreeHangers,
   hangerRotation, scatterPosition, scatterScale,
-  type TreeHanger,
+  type Gift, type TreeHanger,
 } from './ornaments';
 
 type P = readonly [number, number, number];
@@ -55,22 +55,41 @@ describe('generateGifts', () => {
   const inner = gifts.slice(0, GIFT_INNER_COUNT);
   const outer = gifts.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
   const stacked = gifts.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
+  // 从盒体 x 宽反推统一缩放：三个轴应该是同一个缩放 × 各自的模型尺寸
+  const scaleFactor = (g: Gift) => g.scale[0] / GIFT_MODEL_BOX[g.model][0];
   it('20 个 = 内圈 6 + 外圈 10 + 叠放 4', () => {
     expect(gifts).toHaveLength(GIFT_COUNT);
     expect(GIFT_COUNT).toBe(20);
     expect(GIFT_INNER_COUNT + GIFT_OUTER_COUNT + GIFT_STACKED_COUNT).toBe(GIFT_COUNT);
   });
-  it('内圈：大盒 1.0–1.4，中心半径 2.7–3.6，底面坐在地面 y = −7', () => {
+  it('模型配额固定（多种子）：内圈 方 2 / 高 2 / 扁 2，外圈 方 4 / 高 3 / 扁 3，叠放 方 2 / 高 2（扁盒太矮不叠）', () => {
+    for (const seed of SEEDS) {
+      const all = generateGifts(createSeededRandom(seed));
+      const tally = (list: Gift[]) => [0, 1, 2].map((m) => list.filter((g) => g.model === m).length);
+      expect(tally(all.slice(0, GIFT_INNER_COUNT)), `种子 ${seed} 内圈`).toEqual([2, 2, 2]);
+      expect(tally(all.slice(GIFT_INNER_COUNT, GIFT_INNER_COUNT + GIFT_OUTER_COUNT)), `种子 ${seed} 外圈`).toEqual([4, 3, 3]);
+      expect(tally(all.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT)), `种子 ${seed} 叠放`).toEqual([2, 2, 0]);
+    }
+  });
+  it('盒体尺寸 = 模型尺寸 × 统一缩放，三个轴同一个缩放', () => {
+    for (const g of gifts) {
+      const s = scaleFactor(g);
+      for (const axis of [0, 1, 2] as const) expect(g.scale[axis], `盒子 (${g.position}) 轴 ${axis}`).toBeCloseTo(GIFT_MODEL_BOX[g.model][axis] * s, 10);
+    }
+  });
+  it('内圈：缩放 1.0–1.3，中心半径 2.7–3.6，底面坐在地面 y = −7', () => {
     for (const g of inner) {
-      for (const s of g.scale) { expect(s).toBeGreaterThanOrEqual(1.0 * 0.65 - 1e-9); expect(s).toBeLessThanOrEqual(1.4 * 1.35 + 1e-9); }
+      expect(scaleFactor(g)).toBeGreaterThanOrEqual(1.0 - 1e-9);
+      expect(scaleFactor(g)).toBeLessThanOrEqual(1.3 + 1e-9);
       expect(r2(g.position)).toBeGreaterThanOrEqual(2.7 - 1e-9);
       expect(r2(g.position)).toBeLessThanOrEqual(3.6 + 1e-9);
       expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
     }
   });
-  it('外圈：中小盒 0.7–1.1，中心半径 5.3–6.0，底面坐在地面', () => {
+  it('外圈：缩放 0.7–1.0，中心半径 5.3–6.0，底面坐在地面', () => {
     for (const g of outer) {
-      for (const s of g.scale) { expect(s).toBeGreaterThanOrEqual(0.7 * 0.65 - 1e-9); expect(s).toBeLessThanOrEqual(1.1 * 1.35 + 1e-9); }
+      expect(scaleFactor(g)).toBeGreaterThanOrEqual(0.7 - 1e-9);
+      expect(scaleFactor(g)).toBeLessThanOrEqual(1.0 + 1e-9);
       expect(r2(g.position)).toBeGreaterThanOrEqual(5.3 - 1e-9);
       expect(r2(g.position)).toBeLessThanOrEqual(6.0 + 1e-9);
       expect(g.position[1] - g.scale[1] / 2).toBeCloseTo(-7, 10);
@@ -81,18 +100,29 @@ describe('generateGifts', () => {
       expect(r2(g.position) + (Math.hypot(g.scale[0], g.scale[2]) / 2)).toBeLessThanOrEqual(GIFT_OUTER_LIMIT + 1e-9);
     }
   });
-  it('叠放：立方体 0.55–0.8，坐在内圈某个盒子顶面中心附近，颜色和底盒不同，底盒互不重复', () => {
+  it('叠放：方盒或高盒、缩放 0.45–0.6，底面贴着内圈某个盒子的顶面，歪到底盒顶面的一侧（偏离中心但没出顶面），朝向和底盒相近，底盒互不重复', () => {
     const bases = new Set<P>();
     for (const s of stacked) {
-      expect(s.scale[0]).toBe(s.scale[1]);
-      expect(s.scale[2]).toBe(s.scale[1]);
-      expect(s.scale[0]).toBeGreaterThanOrEqual(0.55 - 1e-9);
-      expect(s.scale[0]).toBeLessThanOrEqual(0.8 + 1e-9);
+      expect([0, 1]).toContain(s.model);
+      expect(scaleFactor(s)).toBeGreaterThanOrEqual(0.45 - 1e-9);
+      expect(scaleFactor(s)).toBeLessThanOrEqual(0.6 + 1e-9);
       const bottom = s.position[1] - s.scale[1] / 2;
       const base = inner.find((g) => Math.abs(bottom - (-7 + g.scale[1])) < 1e-9);
       expect(base, `叠放盒子 (${s.position}) 底面 ${bottom} 没有贴着任何内圈盒子的顶面`).toBeDefined();
-      expect(dist([s.position[0], 0, s.position[2]], [base!.position[0], 0, base!.position[2]])).toBeLessThanOrEqual(0.12 + 1e-9);
-      expect(s.colorIndex).not.toBe(base!.colorIndex);
+      // 水平偏移转到底盒自己的坐标（绕 y 轴转 −rotationY）：lx 沿底盒的 x 轴、lz 沿底盒的 z 轴
+      const dx = s.position[0] - base!.position[0];
+      const dz = s.position[2] - base!.position[2];
+      const cos = Math.cos(base!.rotationY);
+      const sin = Math.sin(base!.rotationY);
+      const lx = dx * cos - dz * sin;
+      const lz = dx * sin + dz * cos;
+      // 中心还在底盒顶面范围内，不会整个悬空
+      expect(Math.abs(lx), `叠放盒子 (${s.position}) 沿底盒 x 轴偏了 ${lx}`).toBeLessThanOrEqual(base!.scale[0] / 2 + 1e-9);
+      expect(Math.abs(lz), `叠放盒子 (${s.position}) 沿底盒 z 轴偏了 ${lz}`).toBeLessThanOrEqual(base!.scale[2] / 2 + 1e-9);
+      // 但明显偏离中心：歪着叠，底盒的蝴蝶结才能从另一侧露出来（最小偏移 0.3 × 最窄的大盒 0.58 ≈ 0.17）
+      expect(Math.hypot(lx, lz), `叠放盒子 (${s.position}) 基本居中在底盒上`).toBeGreaterThanOrEqual(0.15);
+      // 朝向跟底盒差不多，稍微歪一点（±0.35 弧度）
+      expect(Math.abs(s.rotationY - base!.rotationY)).toBeLessThanOrEqual(0.35 + 1e-9);
       bases.add(base!.position);
     }
     expect(bases.size).toBe(GIFT_STACKED_COUNT);

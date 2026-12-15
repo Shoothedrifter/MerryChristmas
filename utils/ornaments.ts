@@ -2,8 +2,8 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TIER_COUNT, getTierParams, sampleBranchPoint } from './particleDistribution';
 
 // ─── 礼物盒 ───
-// 20 个堆在树底：外圈 10 个中小盒、内圈 6 个大盒、4 个小盒叠在内圈大盒子上。
-// 盒子四色（深红 / 墨绿 / 暖白 / 金），丝带用对比色，顶上各有一个蝴蝶结。
+// 20 个堆在树底：外圈 10 个中小盒、内圈 6 个大盒、4 个小盒歪着叠在内圈大盒子上。
+// 三种 GLB 模型（见 components/Ornaments.tsx）：酒红星星方盒 / 香槟高盒 / 红宝石扁盒，颜色和蝴蝶结都在模型里。
 export const GIFT_COUNT = 20;
 export const GIFT_OUTER_COUNT = 10;
 export const GIFT_INNER_COUNT = 6;
@@ -12,74 +12,94 @@ export const GIFT_OUTER_LIMIT = 6.5; // 礼物盒外缘（含对角）的半径�
 // 树底 y = −7（TREE_HEIGHT 14，轴心在 0），礼物盒底面坐在地面上
 const TREE_BASE_Y = -7;
 
-// 外圈：中心半径 5.3–6.0、边长 0.7–1.1；内圈：2.7–3.6、边长 1.0–1.4；叠放：0.55–0.8
-const OUTER_RADIUS: readonly [number, number] = [5.3, 6.0];
-const OUTER_SIZE: readonly [number, number] = [0.7, 1.1];
-const INNER_RADIUS: readonly [number, number] = [2.7, 3.6];
-const INNER_SIZE: readonly [number, number] = [1.0, 1.4];
-const STACK_SIZE: readonly [number, number] = [0.55, 0.8];
-
-// 盒子形状：多数是立方体，少数是扁的或长的长方体（x / y / z 的比例）
-const BOX_SHAPES: ReadonlyArray<readonly [number, number, number]> = [
-  [1, 1, 1], [1, 1, 1], [1, 1, 1],
-  [1.3, 0.7, 0.9],
-  [0.9, 0.65, 1.35],
+// 三种模型的盒体尺寸（x / y / z，不含蝴蝶结），GLB 原点在盒底中心
+export const GIFT_MODEL_BOX: ReadonlyArray<readonly [number, number, number]> = [
+  [0.88, 0.72, 0.83], // burgundy_stars：方盒
+  [0.58, 0.85, 0.58], // champagne_tall：高盒
+  [1.12, 0.38, 0.72], // ruby_wide：扁盒
 ];
+export type GiftModel = 0 | 1 | 2;
 
-// 盒子颜色和丝带颜色的配对（索引对应）：深红配金、墨绿配红、暖白配红、金配暖白。
-// 盒子颜色比参考图提亮一档：树底离 spotlight 远，纯色平面在黑背景里容易糊掉
-export const GIFT_BOX_COLORS = ['#A3181C', '#1E7A4A', '#F2E6CC', '#D4AF37'] as const;
-export const GIFT_RIBBON_COLORS = ['#FFD700', '#D9342B', '#D9342B', '#FFF8E7'] as const;
+// 外圈：中心半径 5.3–6.0、缩放 0.7–1.0；内圈：2.7–3.6、缩放 1.0–1.3；叠放：0.45–0.6
+const OUTER_RADIUS: readonly [number, number] = [5.3, 6.0];
+const OUTER_SIZE: readonly [number, number] = [0.7, 1.0];
+const INNER_RADIUS: readonly [number, number] = [2.7, 3.6];
+const INNER_SIZE: readonly [number, number] = [1.0, 1.3];
+const STACK_SIZE: readonly [number, number] = [0.45, 0.6];
+// 每圈各种模型的配额（方 / 高 / 扁），打乱后按序分配
+const INNER_QUOTA: readonly GiftModel[] = [0, 0, 1, 1, 2, 2];
+const OUTER_QUOTA: readonly GiftModel[] = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2];
+// 叠放的小盒用方盒或高盒（扁盒太矮，叠上去看不出是盒子）
+const STACK_MODELS: readonly GiftModel[] = [0, 1];
+// 叠放盒中心到底盒中心的距离 = 底盒在该方向半宽 × 这个比例，让小盒歪到底盒一侧、蝴蝶结露出另一侧
+const STACK_OFFSET_RATIO = 0.6;
 
 export interface Gift {
-  position: [number, number, number];
-  scale: [number, number, number]; // 未散开时的完整缩放 = 边长 × 形状比例
+  position: [number, number, number]; // 盒体中心
+  scale: [number, number, number]; // 盒体尺寸（已含模型比例和统一缩放）
   rotationY: number;
-  colorIndex: number;
+  model: GiftModel;
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
-const pick = <T>(arr: readonly T[], r: number): T => arr[Math.min(arr.length - 1, Math.floor(r * arr.length))];
+
+function shuffle<T>(arr: T[], random: () => number): T[] {
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
 
 export function generateGifts(random: () => number = Math.random): Gift[] {
   const gifts: Gift[] = [];
   // 一圈盒子：角度等分加抖动，大盒往里收，保证含对角的外缘不超过 GIFT_OUTER_LIMIT
-  const ring = (count: number, angleOffset: number, jitter: number, radius: readonly [number, number], size: readonly [number, number]) => {
+  const ring = (count: number, angleOffset: number, jitter: number, radius: readonly [number, number], size: readonly [number, number], quota: readonly GiftModel[]) => {
+    const models = shuffle([...quota], random);
     for (let i = 0; i < count; i++) {
       const angle = (2 * Math.PI * i) / count + angleOffset + (random() - 0.5) * jitter;
       const s = lerp(size[0], size[1], random());
-      const shape = pick(BOX_SHAPES, random());
-      const halfDiagonal = (s * Math.hypot(shape[0], shape[2])) / 2;
+      const box = GIFT_MODEL_BOX[models[i]];
+      const halfDiagonal = (s * Math.hypot(box[0], box[2])) / 2;
       const rMax = Math.min(radius[1], GIFT_OUTER_LIMIT - halfDiagonal);
       const r = lerp(Math.min(radius[0], rMax), rMax, random());
       gifts.push({
-        position: [Math.cos(angle) * r, TREE_BASE_Y + (s * shape[1]) / 2, Math.sin(angle) * r],
-        scale: [s * shape[0], s * shape[1], s * shape[2]],
+        position: [Math.cos(angle) * r, TREE_BASE_Y + (s * box[1]) / 2, Math.sin(angle) * r],
+        scale: [s * box[0], s * box[1], s * box[2]],
         rotationY: random() * Math.PI,
-        colorIndex: Math.floor(random() * GIFT_BOX_COLORS.length),
+        model: models[i],
       });
     }
   };
   // 内圈先放（叠放的盒子要引用它们的索引），角度偏半个格和外圈错开；再放外圈
-  ring(GIFT_INNER_COUNT, Math.PI / GIFT_INNER_COUNT / 2, 0.35, INNER_RADIUS, INNER_SIZE);
-  ring(GIFT_OUTER_COUNT, 0, 0.4, OUTER_RADIUS, OUTER_SIZE);
-  // 叠放：从内圈随机挑几个不重复的大盒子，小盒放在它顶面中心附近，颜色和底盒错开
+  ring(GIFT_INNER_COUNT, Math.PI / GIFT_INNER_COUNT / 2, 0.35, INNER_RADIUS, INNER_SIZE, INNER_QUOTA);
+  ring(GIFT_OUTER_COUNT, 0, 0.4, OUTER_RADIUS, OUTER_SIZE, OUTER_QUOTA);
+  // 叠放：从内圈随机挑几个不重复的大盒子，小盒歪到底盒顶面的一侧（沿底盒自己的 x 或 z 轴偏出去）
   const bases: number[] = [];
   while (bases.length < GIFT_STACKED_COUNT) {
     const idx = Math.floor(random() * GIFT_INNER_COUNT);
     if (!bases.includes(idx)) bases.push(idx);
   }
-  for (const idx of bases) {
-    const base = gifts[idx];
+  const stackModels = shuffle(
+    Array.from({ length: GIFT_STACKED_COUNT }, (_, i) => STACK_MODELS[i % STACK_MODELS.length]),
+    random,
+  );
+  for (let k = 0; k < bases.length; k++) {
+    const base = gifts[bases[k]];
     const s = lerp(STACK_SIZE[0], STACK_SIZE[1], random());
-    const a = random() * Math.PI * 2;
-    const d = random() * 0.12;
-    const color = Math.floor(random() * GIFT_BOX_COLORS.length);
+    const box = GIFT_MODEL_BOX[stackModels[k]];
+    const rotationY = base.rotationY + (random() - 0.5) * 0.7;
+    // 沿底盒的 x 或 z 轴偏，再按底盒朝向转到世界坐标（绕 y 轴：x' = x cos + z sin，z' = −x sin + z cos）
+    const local = random() < 0.5 ? [base.scale[0] * STACK_OFFSET_RATIO * 0.5, 0] : [0, base.scale[2] * STACK_OFFSET_RATIO * 0.5];
+    const cos = Math.cos(base.rotationY);
+    const sin = Math.sin(base.rotationY);
+    const dx = local[0] * cos + local[1] * sin;
+    const dz = -local[0] * sin + local[1] * cos;
     gifts.push({
-      position: [base.position[0] + Math.cos(a) * d, TREE_BASE_Y + base.scale[1] + s / 2, base.position[2] + Math.sin(a) * d],
-      scale: [s, s, s],
-      rotationY: random() * Math.PI,
-      colorIndex: color === base.colorIndex ? (color + 1) % GIFT_BOX_COLORS.length : color,
+      position: [base.position[0] + dx, TREE_BASE_Y + base.scale[1] + (s * box[1]) / 2, base.position[2] + dz],
+      scale: [s * box[0], s * box[1], s * box[2]],
+      rotationY,
+      model: stackModels[k],
     });
   }
   return gifts;
@@ -172,14 +192,6 @@ export interface OrnamentBall {
   radius: number;
   finish: BallFinish;
   color: BallColor;
-}
-
-function shuffle<T>(arr: T[], random: () => number): T[] {
-  for (let i = arr.length - 1; i > 0; i--) {
-    const j = Math.floor(random() * (i + 1));
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-  }
-  return arr;
 }
 
 // avoid 是要避开的挂件位置：球比挂件小，先放挂件再放球，否则球会正好挡在雪人 / 雪花前面
