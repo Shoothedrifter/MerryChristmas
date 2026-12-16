@@ -1,9 +1,9 @@
-// API 的全部 handler：创建树、读树（Task 6 加保存，Task 7 加照片上传），以及按路径分发的 routeApi。
+// API 的全部 handler：创建树、读树、保存树（Task 7 加照片上传），以及按路径分发的 routeApi。
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
-import { TREE_ID_PATTERN, toPublicTree, type StoredTree } from '../utils/treeData';
-import { dataStore } from './blob';
+import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData';
+import { dataStore, photoStore } from './blob';
 import { HttpError, json } from './http';
-import { generateEditKey, generateSeed, generateTreeId, hashEditKey } from './keys';
+import { generateEditKey, generateSeed, generateTreeId, hashEditKey, verifyEditKey } from './keys';
 
 /** 写操作必须同源：没有 Origin 或 Origin 和请求自己的 host 不一致都拒掉，挡掉跨站表单 / fetch */
 export function requireSameOrigin(request: Request): void {
@@ -54,7 +54,44 @@ export async function getTree(request: Request, id: string): Promise<Response> {
   });
 }
 
-/** 所有 /api/* 请求的入口：按路径和方法分发，统一把 HttpError 变成 { error }，其余异常变 500 */
+/** 去掉两侧的 "：ETag 规范上是带引号的，客户端可能原样传也可能传裸的，比较前统一 */
+export function stripQuotes(s: string): string {
+  return s.replace(/^"|"$/g, '');
+}
+
+/** PUT /api/trees/:id：Bearer 编辑密钥鉴权，If-Match 做乐观并发，校验后整体覆盖 */
+export async function saveTree(request: Request, id: string): Promise<Response> {
+  const { tree: current, etag } = await loadTreeOr404(id);
+  const key = bearerToken(request);
+  if (key === null || !verifyEditKey(key, current.editKeyHash)) throw new HttpError(401, 'unauthorized');
+  const ifMatch = request.headers.get('if-match');
+  if (ifMatch !== null && stripQuotes(ifMatch) !== stripQuotes(etag)) throw new HttpError(409, 'etag_mismatch');
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    throw new HttpError(400, 'invalid_tree');
+  }
+  const data = validateTreeData(body);
+  if (data === null || data.id !== id) throw new HttpError(400, 'invalid_tree');
+
+  // createdAt 和 editKeyHash 以库里的为准，客户端改不了
+  const next: StoredTree = { ...data, createdAt: current.createdAt, updatedAt: new Date().toISOString(), editKeyHash: current.editKeyHash };
+
+  // 被换掉的照片顺手删掉；删失败不算保存失败，只是多留几个孤儿 blob
+  const stale = current.frames.map((f) => f.photoUrl).filter((u) => !next.frames.some((f) => f.photoUrl === u));
+  if (stale.length > 0) {
+    try {
+      await photoStore.del(stale);
+    } catch (e) {
+      console.error(e);
+    }
+  }
+
+  const { etag: newEtag } = await dataStore.putTree(next, etag);
+  return json(200, { tree: toPublicTree(next), etag: newEtag }, { 'Cache-Control': 'no-store' });
+}
 export async function routeApi(request: Request): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
@@ -67,7 +104,7 @@ export async function routeApi(request: Request): Promise<Response> {
       // Task 7 接 requestPhotoUpload
     } else {
       if (request.method === 'GET') return await getTree(request, id);
-      // Task 6 接 saveTree（PUT）
+      if (request.method === 'PUT') return await saveTree(request, id);
     }
     throw new HttpError(405, 'method_not_allowed');
   } catch (e) {
