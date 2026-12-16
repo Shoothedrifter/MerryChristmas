@@ -1,0 +1,93 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { StoredTree } from '../utils/treeData';
+
+// 内存版 store 替身 server/blob.ts（Task 6 / 7 的测试文件各有一份同样的）
+const fake = vi.hoisted(() => {
+  const map = new Map<string, { tree: StoredTree; etag: string }>();
+  let n = 0;
+  return {
+    map,
+    getTree: vi.fn(async (id: string) => map.get(id) ?? null),
+    putTree: vi.fn(async (tree: StoredTree) => { const etag = `"e${++n}"`; map.set(tree.id, { tree, etag }); return { etag }; }),
+    del: vi.fn(async (_urls: string[]) => {}),
+    // etag 计数也要归零，否则上一个用例建过树后，这个用例的第一棵树就是 "e2"
+    reset: () => { map.clear(); n = 0; },
+  };
+});
+vi.mock('./blob', () => ({
+  dataStore: { getTree: fake.getTree, putTree: fake.putTree },
+  photoStore: { token: () => 'tok-photos', del: fake.del },
+}));
+
+import { routeApi } from './handlers';
+
+const ORIGIN = 'https://merry.example';
+const req = (method: string, path: string, init: RequestInit = {}) => new Request(`${ORIGIN}${path}`, { method, ...init });
+const post = (init: RequestInit = {}) => req('POST', '/api/trees', { headers: { Origin: ORIGIN }, ...init });
+
+beforeEach(() => { fake.reset(); vi.clearAllMocks(); });
+
+describe('POST /api/trees', () => {
+  it('没有 Origin / 异源 Origin → 403 forbidden_origin，不建树', async () => {
+    expect((await routeApi(req('POST', '/api/trees'))).status).toBe(403);
+    const r = await routeApi(post({ headers: { Origin: 'https://evil.example' } }));
+    expect(r.status).toBe(403);
+    expect(await r.json()).toEqual({ error: 'forbidden_origin' });
+    expect(fake.putTree).not.toHaveBeenCalled();
+  });
+  it('同源 → 201 { tree, editKey }；tree 不含 editKeyHash；store 里存的是 hash', async () => {
+    const r = await routeApi(post());
+    expect(r.status).toBe(201);
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    const body = await r.json();
+    expect(body.tree.id).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(body.tree.frames).toEqual([]);
+    expect(body.tree.editKeyHash).toBeUndefined();
+    expect(Number.isInteger(body.tree.seed)).toBe(true);
+    expect(body.editKey).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const stored = fake.map.get(body.tree.id)!.tree;
+    expect(stored.editKeyHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(stored)).not.toContain(body.editKey);
+  });
+});
+
+describe('GET /api/trees/:id', () => {
+  it('不带 Authorization → 200 { tree, etag }，可被 CDN 缓存一分钟', async () => {
+    const { tree } = await (await routeApi(post())).json();
+    const r = await routeApi(req('GET', `/api/trees/${tree.id}`));
+    expect(r.status).toBe(200);
+    expect(r.headers.get('cache-control')).toBe('public, s-maxage=60, stale-while-revalidate=600');
+    const body = await r.json();
+    expect(body.tree.id).toBe(tree.id);
+    expect(body.etag).toBe('"e1"');
+    expect(body.tree.editKeyHash).toBeUndefined();
+  });
+  it('带 Authorization → Cache-Control no-store', async () => {
+    const { tree } = await (await routeApi(post())).json();
+    const r = await routeApi(req('GET', `/api/trees/${tree.id}`, { headers: { Authorization: 'Bearer whatever' } }));
+    expect(r.headers.get('cache-control')).toBe('no-store');
+  });
+  it('id 格式不对 / 不存在 → 404 not_found', async () => {
+    for (const id of ['short', 'AbCdEfGhIjK/', 'ZZZZZZZZZZZZ']) {
+      const r = await routeApi(req('GET', `/api/trees/${id}`));
+      expect(r.status).toBe(404);
+      expect(await r.json()).toEqual({ error: 'not_found' });
+    }
+  });
+});
+
+describe('routeApi', () => {
+  it('未知路径 → 404 not_found；路径对但方法不对 → 405 method_not_allowed', async () => {
+    expect((await routeApi(req('GET', '/api/nope'))).status).toBe(404);
+    const r = await routeApi(req('DELETE', '/api/trees/AbCdEfGhIjKl'));
+    expect(r.status).toBe(405);
+    expect(await r.json()).toEqual({ error: 'method_not_allowed' });
+  });
+  it('handler 抛普通 Error → 500 { error: "internal" } 的 JSON（Review Focus 3）', async () => {
+    fake.putTree.mockImplementationOnce(async () => { throw new Error('blob down'); });
+    const r = await routeApi(post());
+    expect(r.status).toBe(500);
+    expect(r.headers.get('content-type')).toContain('application/json');
+    expect(await r.json()).toEqual({ error: 'internal' });
+  });
+});
