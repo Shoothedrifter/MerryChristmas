@@ -1,0 +1,83 @@
+import { describe, expect, it } from 'vitest';
+import { FRAME_ID_PATTERN, TREE_ID_PATTERN, generateFrameId, isPhotoUrlOf, toPublicTree, validateTreeData, type StoredTree } from './treeData';
+
+const ID = 'AbCdEfGhIjKl';
+const photo = (treeId: string, frameId: string) => `https://store123.public.blob.vercel-storage.com/photos/${treeId}/${frameId}.jpg`;
+const valid = () => ({
+  version: 1 as const, id: ID, seed: 123456, title: '  Our tree  ', to: 'Mom', from: 'Dad',
+  createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:00:01.000Z',
+  frames: [{ id: 'frame001', slot: 5, photoUrl: photo(ID, 'frame001'), message: '  hi  ' }],
+});
+
+describe('validateTreeData', () => {
+  it('正常输入：返回 trim 后的新对象，不含 editKeyHash，不改原对象', () => {
+    const input = { ...valid(), editKeyHash: 'x' };
+    const out = validateTreeData(input);
+    expect(out).toEqual({ ...valid(), title: 'Our tree', frames: [{ ...valid().frames[0], message: 'hi' }] });
+    expect(out).not.toBe(input);
+    expect(input.title).toBe('  Our tree  ');
+  });
+  it('title 超过 60 / to 超过 40 / from 超过 40 / message 超过 600 → null', () => {
+    expect(validateTreeData({ ...valid(), title: 'x'.repeat(61) })).toBeNull();
+    expect(validateTreeData({ ...valid(), title: 'x'.repeat(60) })).not.toBeNull();
+    expect(validateTreeData({ ...valid(), to: 'x'.repeat(41) })).toBeNull();
+    expect(validateTreeData({ ...valid(), from: 'x'.repeat(41) })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...valid().frames[0], message: 'x'.repeat(601) }] })).toBeNull();
+  });
+  it('seed 不是 uint32 整数 / version 不是 1 / 时间字符串解析不了 / 字段类型错 → null', () => {
+    expect(validateTreeData({ ...valid(), seed: -1 })).toBeNull();
+    expect(validateTreeData({ ...valid(), seed: 1.5 })).toBeNull();
+    expect(validateTreeData({ ...valid(), seed: 2 ** 32 })).toBeNull();
+    expect(validateTreeData({ ...valid(), version: 2 })).toBeNull();
+    expect(validateTreeData({ ...valid(), createdAt: 'yesterday' })).toBeNull();
+    expect(validateTreeData({ ...valid(), title: 123 })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: 'none' })).toBeNull();
+    expect(validateTreeData(null)).toBeNull();
+  });
+  it('frames 超过 12 张 → null', () => {
+    const frames = Array.from({ length: 13 }, (_, i) => ({ ...valid().frames[0], id: `frame${String(i).padStart(3, '0')}`, slot: i % 12, photoUrl: photo(ID, `frame${String(i).padStart(3, '0')}`) }));
+    expect(validateTreeData({ ...valid(), frames })).toBeNull();
+  });
+  it('slot 重复 / slot 越界 / frame.id 格式不对 → null', () => {
+    const f = valid().frames[0];
+    expect(validateTreeData({ ...valid(), frames: [f, { ...f, id: 'frame002', photoUrl: photo(ID, 'frame002') }] })).toBeNull(); // 两个 slot 5
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, slot: 12 }] })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, slot: -1 }] })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, id: 'short' }] })).toBeNull();
+  });
+  it('photoUrl：不是 https / 不在 *.public.blob.vercel-storage.com / 不是 /photos/<本树 id>/<本相框 id>.jpg → null', () => {
+    const f = valid().frames[0];
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: f.photoUrl.replace('https:', 'http:') }] })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: 'https://example.com/photos/AbCdEfGhIjKl/frame001.jpg' }] })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: photo('OtherTree99', 'frame001') }] })).toBeNull(); // 别的树
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: photo(ID, 'frame002') }] })).toBeNull(); // 别的相框
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: f.photoUrl.replace('.jpg', '.png') }] })).toBeNull();
+    expect(validateTreeData({ ...valid(), frames: [{ ...f, photoUrl: '' }] })).toBeNull();
+  });
+  it('树 id 格式不对 → null', () => {
+    expect(validateTreeData({ ...valid(), id: 'tooshort' })).toBeNull();
+    expect(validateTreeData({ ...valid(), id: 'AbCdEfGhIjK/' })).toBeNull();
+  });
+  it('空树（frames 为空、文字全空）是合法的', () => {
+    expect(validateTreeData({ ...valid(), title: '', to: '', from: '', frames: [] })).toEqual({ ...valid(), title: '', to: '', from: '', frames: [] });
+  });
+});
+
+describe('isPhotoUrlOf / generateFrameId / toPublicTree', () => {
+  it('isPhotoUrlOf：host 和路径都对才 true', () => {
+    expect(isPhotoUrlOf(ID, 'frame001', photo(ID, 'frame001'))).toBe(true);
+    expect(isPhotoUrlOf(ID, 'frame001', photo('OtherTree99', 'frame001'))).toBe(false);
+    expect(isPhotoUrlOf(ID, 'frame001', 'https://store123.public.blob.vercel-storage.com/trees/x.json')).toBe(false);
+  });
+  it('generateFrameId：8 字符 base64url，连生成 20 个不重复', () => {
+    const ids = Array.from({ length: 20 }, generateFrameId);
+    ids.forEach((x) => expect(x).toMatch(FRAME_ID_PATTERN));
+    expect(new Set(ids).size).toBe(20);
+  });
+  it('toPublicTree：去掉 editKeyHash，其余字段原样', () => {
+    const stored: StoredTree = { ...valid(), title: 'Our tree', editKeyHash: 'abc' };
+    const pub = toPublicTree(stored);
+    expect(pub).toEqual({ ...valid(), title: 'Our tree' });
+    expect('editKeyHash' in pub).toBe(false);
+  });
+});
