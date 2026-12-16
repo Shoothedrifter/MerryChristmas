@@ -4,9 +4,9 @@ import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
   BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
-  GIFT_OUTER_LIMIT, GIFT_STACKED_COUNT, GIFT_VARIANTS, HANGER_OUTWARD_OFFSET, ORNAMENT_SCATTER_DISTANCE, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
-  SNOWMAN_COUNT, SNOWMAN_SIZE, generateGifts, generateOrnamentBalls, generateTreeHangers,
-  hangerRotation, scatterPosition, scatterScale,
+  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, GIFT_VARIANTS, HANGER_OUTWARD_OFFSET, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
+  SNOWMAN_COUNT, SNOWMAN_SIZE, TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
+  hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
 
@@ -317,18 +317,46 @@ describe('hangerRotation', () => {
   });
 });
 
-describe('scatterScale / scatterPosition', () => {
-  it('e = 0 原尺寸，e = 1 缩到 0', () => { expect(scatterScale(1.2, 0)).toBeCloseTo(1.2, 10); expect(scatterScale(1.2, 1)).toBe(0); });
-  it('e = 0.5 缩到 0.4 倍', () => expect(scatterScale(2, 0.5)).toBeCloseTo(0.8, 10));
-  it('e 超过 1 或为负都夹住：e = 1.5 → 0，e = −0.5 → 原尺寸', () => { expect(scatterScale(2, 1.5)).toBe(0); expect(scatterScale(2, -0.5)).toBeCloseTo(2, 10); });
-  it('e = 0 停在原位', () => expect(scatterPosition([1, 2, 3], 0, [0, 0, 0])).toEqual([1, 2, 3]));
-  it('e = 1 沿 normalize(x, 0.2y, z) 外移 6', () => {
-    const len = Math.hypot(3, -1, 4);
-    const p = scatterPosition([3, -5, 4], 1, [0, 0, 0]);
-    expect(p[0]).toBeCloseTo(3 + (3 / len) * ORNAMENT_SCATTER_DISTANCE, 10);
-    expect(p[1]).toBeCloseTo(-5 + (-1 / len) * ORNAMENT_SCATTER_DISTANCE, 10);
-    expect(p[2]).toBeCloseTo(4 + (4 / len) * ORNAMENT_SCATTER_DISTANCE, 10);
+// 几何（飞散距离 / 延迟 / 螺旋 / 噪声幅度）在 scatterPose.test.ts 里把噪声 stub 掉精确测；这里用真实噪声，
+// 多个种子 × 多个时刻扫一遍，确认散开的全过程里没有任何一件装饰穿到地面下面
+describe('散开后不穿地（地面在树局部 y = TREE_BASE_Y）', () => {
+  const TIMES = Array.from({ length: 40 }, (_, i) => i * 0.5);
+  const o: [number, number, number] = [0, 0, 0];
+  it('礼物：地上的静止时盒底贴地，叠放的坐在底盒顶上；沿 GIFT_SCATTER_UP 散开后盒底都始终在地面之上', () => {
+    for (const seed of SEEDS) {
+      generateGifts(createSeededRandom(seed)).forEach((g, i) => {
+        // scatterPose 给的是盒体中心，实例矩阵原点在盒底，要再往下挪半个盒高
+        scatterPose(g.position, 0, 7.3, o, { up: GIFT_SCATTER_UP, drift: 0 });
+        // 前 23 个放在地上（drift 0 让它们一动不动，盒底就贴着地面），后 5 个叠在内圈大盒的顶上
+        const bottom = o[1] - g.scale[1] / 2;
+        if (i < GIFT_INNER_COUNT + GIFT_OUTER_COUNT) expect(bottom, `seed ${seed} #${i}`).toBeCloseTo(TREE_BASE_Y, 10);
+        else expect(bottom, `seed ${seed} #${i}`).toBeGreaterThan(TREE_BASE_Y);
+        for (const t of TIMES) {
+          scatterPose(g.position, 1, t, o, { up: GIFT_SCATTER_UP, drift: 0 });
+          expect(o[1] - g.scale[1] / 2, `seed ${seed} #${i} t=${t}`).toBeGreaterThan(TREE_BASE_Y);
+        }
+      });
+    }
   });
-  it('轴心处的物体向上飘', () => expect(scatterPosition([0, 0, 0], 1, [0, 0, 0])).toEqual([0, ORNAMENT_SCATTER_DISTANCE, 0]));
-  it('e < 0 时按 0 处理', () => expect(scatterPosition([1, 2, 3], -1, [0, 0, 0])).toEqual([1, 2, 3]));
+  it('装饰球：枝上下方的球不往下飞，球底始终在地面之上', () => {
+    for (const seed of SEEDS) {
+      for (const b of generateOrnamentBalls(createSeededRandom(seed))) {
+        for (const t of TIMES) {
+          scatterPose(b.position, 1, t, o);
+          expect(o[1] - b.radius, `seed ${seed} t=${t}`).toBeGreaterThan(TREE_BASE_Y);
+        }
+      }
+    }
+  });
+  it('挂件（蝴蝶结 / 雪花 / 雪人）：中心到底面按半个 size 算，底面始终在地面之上', () => {
+    for (const seed of SEEDS) {
+      const h = generateTreeHangers(createSeededRandom(seed));
+      for (const x of [...h.bows, ...h.snowflakes, ...h.snowmen]) {
+        for (const t of TIMES) {
+          scatterPose(x.position, 1, t, o);
+          expect(o[1] - x.size / 2, `seed ${seed} t=${t}`).toBeGreaterThan(TREE_BASE_Y);
+        }
+      }
+    }
+  });
 });

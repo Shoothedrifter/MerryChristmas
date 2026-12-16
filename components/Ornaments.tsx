@@ -5,6 +5,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { SharedState } from '../types';
 import {
   BOW_COUNT,
+  GIFT_SCATTER_UP,
   GIFT_VARIANTS,
   SNOWFLAKE_COUNT,
   SNOWMAN_COUNT,
@@ -12,11 +13,11 @@ import {
   generateOrnamentBalls,
   generateTreeHangers,
   hangerRotation,
-  scatterPosition,
-  scatterScale,
+  scatterPose,
   type BallColor,
   type GiftModel,
   type OrnamentBall,
+  type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
 
@@ -132,9 +133,12 @@ const BALL_COLORS: Record<BallColor, THREE.Color> = {
   white: new THREE.Color('#FFF4E0'),
 };
 
+// 绕树轴（局部 y 轴）螺旋用的轴向量
+const Y_AXIS = new THREE.Vector3(0, 1, 0);
+
 // 树底的 28 个礼物盒（三种 GLB 模型 × 包装纸颜色变体）、枝上的 48 个装饰球、10 个蝴蝶结（GLB）、12 片雪花（GLB）、6 个小雪人（GLB）。
 // 每个 GLB primitive 一个 instancedMesh。挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
-// 实例矩阵只在展开程度变化时重写，静止时 CPU 侧没有任何逐帧开销。
+// 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
 export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
@@ -192,78 +196,68 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
     }
   }, [metalBalls, matteBalls]);
 
-  const lastExpansion = useRef<number>(NaN);
-  // GLB 是异步的，加载完成时 instancedMesh 才挂上，得让下一帧把矩阵重写一遍（否则全是单位矩阵堆在原点）
-  useEffect(() => {
-    lastExpansion.current = NaN;
-  }, [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts]);
-
   // 写矩阵用的临时对象，避免每帧分配
   const scratch = useMemo(() => ({
     position: new THREE.Vector3(),
     quaternion: new THREE.Quaternion(),
+    self: new THREE.Quaternion(),
+    spin: new THREE.Quaternion(),
     scale: new THREE.Vector3(),
     euler: new THREE.Euler(),
     matrix: new THREE.Matrix4(),
     out: [0, 0, 0] as [number, number, number],
   }), []);
 
-  useFrame(() => {
+  // 装饰物和粒子云一起散开：每帧按展开程度 + 时刻算位置（含随时间的噪声漂移），所以矩阵每帧都要重写。
+  // 一百来个实例，每帧三百来次 simplex 噪声 + compose，开销可以忽略
+  useFrame((state) => {
     const e = sharedState.current.expansion;
-    // 首次 lastExpansion 是 NaN，所有比较都不成立，一定会执行一次
-    if (lastExpansion.current === e || Math.abs(e - lastExpansion.current) < 1e-4) return;
-    lastExpansion.current = e;
-
-    const { position, quaternion, scale, euler, matrix, out } = scratch;
-    // 礼物：外移、绕 y 轴转到各自朝向、整体缩放。GLB 原点在盒底中心而 position 是盒体中心，
-    // 所以要往下挪半个盒高（随散开缩放一起变）。同一种模型的几个 primitive 共用一个矩阵
-    const giftScale = scatterScale(1, e);
+    const t = state.clock.elapsedTime;
+    const { position, quaternion, self, spin, scale, euler, matrix, out } = scratch;
+    // 位置 = 散开后的位置；旋转 = 绕树轴的螺旋（外）× 自身朝向（内）；yOffset 用来把原点在盒底的礼物挪回盒体中心
+    const write = (meshes: (THREE.InstancedMesh | null)[], i: number, base: readonly [number, number, number], yOffset = 0, options?: ScatterOptions) => {
+      const { yaw } = scatterPose(base, e, t, out, options);
+      position.fromArray(out);
+      position.y -= yOffset;
+      spin.setFromAxisAngle(Y_AXIS, yaw);
+      quaternion.copy(spin).multiply(self);
+      matrix.compose(position, quaternion, scale);
+      for (const mesh of meshes) mesh?.setMatrixAt(i, matrix);
+    };
+    // 礼物：绕 y 轴转到各自朝向，三个轴尺寸不同；GLB 原点在盒底中心而 position 是盒体中心，往下挪半个盒高。
+    // 同一种模型的几个 primitive 共用一个矩阵。地上的盒子静止时不漂（漂移会把它推到地面下面），散开后照样跟着粒子漂
     giftRefs.current.forEach((byVariant, m) => {
       byVariant.forEach((meshes, v) => {
         giftsByKey[m][v].forEach((g, i) => {
-          scatterPosition(g.position, e, out);
-          position.fromArray(out);
-          position.y -= (g.scale[1] * giftScale) / 2;
           euler.set(0, g.rotationY, 0);
-          quaternion.setFromEuler(euler);
-          scale.fromArray(g.scale).multiplyScalar(giftScale);
-          matrix.compose(position, quaternion, scale);
-          meshes.forEach((mesh) => mesh?.setMatrixAt(i, matrix));
+          self.setFromEuler(euler);
+          scale.fromArray(g.scale);
+          write(meshes, i, g.position, g.scale[1] / 2, { up: GIFT_SCATTER_UP, drift: 0 });
         });
       });
     });
-    // 装饰球：外移 + 缩放，无旋转
+    // 装饰球：无自身旋转
     const writeBalls = (mesh: THREE.InstancedMesh | null, list: OrnamentBall[]) => {
+      self.identity();
       list.forEach((b, i) => {
-        scatterPosition(b.position, e, out);
-        position.fromArray(out);
-        quaternion.identity();
-        scale.setScalar(scatterScale(b.radius, e));
-        matrix.compose(position, quaternion, scale);
-        mesh?.setMatrixAt(i, matrix);
+        scale.setScalar(b.radius);
+        write([mesh], i, b.position);
       });
     };
     writeBalls(metalBallRef.current, metalBalls);
     writeBalls(matteBallRef.current, matteBalls);
-    // 挂件：外移 + 正面转到 facing、local Y 朝上（见 hangerRotation）+ 缩放；共享矩阵的几种几何一起写
+    // 挂件：正面转到 facing、local Y 朝上（见 hangerRotation）；共享矩阵的几种几何一起写
     const writeHangers = (meshes: (THREE.InstancedMesh | null)[], list: TreeHanger[]) => {
       list.forEach((h, i) => {
-        scatterPosition(h.position, e, out);
-        position.fromArray(out);
-        hangerRotation(h.facing, h.roll, quaternion);
-        scale.setScalar(scatterScale(h.size, e));
-        matrix.compose(position, quaternion, scale);
-        meshes.forEach((mesh) => mesh?.setMatrixAt(i, matrix));
+        hangerRotation(h.facing, h.roll, self);
+        scale.setScalar(h.size);
+        write(meshes, i, h.position);
       });
     };
     writeHangers(bowRefs.current, bows);
     writeHangers(snowflakeRefs.current, snowflakes);
     writeHangers(snowmanRefs.current, snowmen);
-    const dirty = [
-      metalBallRef.current, matteBallRef.current,
-      ...giftRefs.current.flat(2), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current,
-    ];
-    for (const mesh of dirty) {
+    for (const mesh of [metalBallRef.current, matteBallRef.current, ...giftRefs.current.flat(2), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current]) {
       if (mesh) mesh.instanceMatrix.needsUpdate = true;
     }
   });

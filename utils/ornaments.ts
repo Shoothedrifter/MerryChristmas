@@ -1,5 +1,16 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TIER_COUNT, getTierParams, sampleBranchPoint } from './particleDistribution';
+import {
+  DELAY_SPREAD,
+  EXPLODE_MAX,
+  EXPLODE_MIN,
+  NOISE_BASE,
+  NOISE_FLOW,
+  NOISE_GAIN,
+  NOISE_SCALE,
+  SWIRL_PER_UNIT_Y,
+} from './particleConstants';
+import { snoise } from './noise';
 
 // ─── 礼物盒 ───
 // 28 个堆在树底：外圈 16 个中小盒、内圈 7 个大盒、5 个小盒歪着叠在内圈大盒子上。
@@ -9,8 +20,10 @@ export const GIFT_OUTER_COUNT = 16;
 export const GIFT_INNER_COUNT = 7;
 export const GIFT_STACKED_COUNT = 5;
 export const GIFT_OUTER_LIMIT = 6.5; // 礼物盒外缘（含对角）的半径上限，对应 TREE_BOUNDS.radius
-// 树底 y = −7（TREE_HEIGHT 14，轴心在 0），礼物盒底面坐在地面上
-const TREE_BASE_Y = -7;
+// 树底 y = −7（TREE_HEIGHT 14，轴心在 0），礼物盒底面坐在地面上；散开的穿地检查也以它为地面
+export const TREE_BASE_Y = -7;
+// 礼物散开时方向的 y 分量（scatterPose 的 up）：礼物在树底，沿默认的 0.2y 只会往外飞，给一个固定的向上分量让它们散开时往上抬一点
+export const GIFT_SCATTER_UP = 1.5;
 
 // 三种模型的盒体尺寸（x / y / z，不含蝴蝶结），GLB 原点在盒底中心
 export const GIFT_MODEL_BOX: ReadonlyArray<readonly [number, number, number]> = [
@@ -330,31 +343,68 @@ export function hangerRotation(facing: readonly [number, number, number], roll: 
   return out;
 }
 
-// ─── 散开 ───
-// 散开程度 e 越大装饰物越小：e = 0 原尺寸，e ≥ 1/1.2 缩到 0（消失）；e 为负按 0 处理
-export const ORNAMENT_SCATTER_DISTANCE = 6;
-export const ORNAMENT_SCALE_FALLOFF = 1.2;
+// ─── 散开：装饰物跟着粒子云一起散 ───
+// 三个运动和 shaders/treePoints.ts 顶点着色器里的粒子完全一致：
+// ① 沿 normalize(x, 0.2y, z) 飞 EXPLODE_MIN–EXPLODE_MAX，每件按原位置的哈希延迟错开起跑；
+// ② 在同一个 simplex 噪声场里漂（按原位置采样，装饰和旁边的粒子一起飘）；
+// ③ 绕树轴螺旋，越高转越多。不缩小。
+// 和粒子不同的一点：树底下方的装饰不往下飞，否则会穿过地面（粒子穿到地面下面看不见，装饰是实体的）
+// 0–1 的哈希，由原位置得到；粒子用两个独立随机数，这里距离和延迟也用两个不同偏移
+export const hash01 = (x: number, y: number, z: number): number => {
+  const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
+  return s - Math.floor(s);
+};
 
-export function scatterScale(baseScale: number, expansion: number): number {
-  return baseScale * Math.max(0, 1 - Math.max(0, expansion) * ORNAMENT_SCALE_FALLOFF);
+export interface ScatterOptions {
+  up?: number; // 替换方向的 y 分量（默认 0.2y，但不取负）。礼物在树底，要往上抬一点
+  drift?: number; // 静止时的噪声幅度，默认 NOISE_BASE（和粒子一样一直在飘）；传 0 则静止时不动（礼物放在地上，不漂）
 }
 
-// 散开时装饰物从原位沿 normalize(x, 0.2y, z) 外移 e × 6；y 分量压到 0.2 倍，让它们主要向四周飞而不是上下飞。
-// 正好在轴心上的物体没有水平方向，让它向上飘。结果写进 out 并返回。
-export function scatterPosition(
+export interface ScatterPose {
+  yaw: number; // 绕树轴的螺旋角（弧度），调用方乘在自身旋转外面
+}
+
+// 把 base（树局部坐标）按展开程度 expansion、时刻 time 散开，位置写进 out
+export function scatterPose(
   base: readonly [number, number, number],
   expansion: number,
+  time: number,
   out: [number, number, number],
-): [number, number, number] {
-  const e = Math.max(0, expansion);
-  const dy = base[1] * 0.2;
-  const length = Math.hypot(base[0], dy, base[2]);
-  const dx = length < 1e-6 ? 0 : base[0] / length;
-  const uy = length < 1e-6 ? 1 : dy / length;
-  const dz = length < 1e-6 ? 0 : base[2] / length;
-  const distance = e * ORNAMENT_SCATTER_DISTANCE;
-  out[0] = base[0] + dx * distance;
-  out[1] = base[1] + uy * distance;
-  out[2] = base[2] + dz * distance;
-  return out;
+  options: ScatterOptions = {},
+): ScatterPose {
+  const delay = hash01(base[0] + 13.1, base[1] + 7.7, base[2] + 3.3) * DELAY_SPREAD;
+  const e = Math.min(1, Math.max(0, (Math.max(0, expansion) - delay) / (1 - DELAY_SPREAD)));
+  const es = e * e * (3 - 2 * e);
+  // ① 飞散
+  const dist = EXPLODE_MIN + hash01(base[0], base[1], base[2]) * (EXPLODE_MAX - EXPLODE_MIN);
+  let dx = base[0];
+  // 树底下方的装饰不往下飞：粒子穿到地面下面看不见，装饰是实体的，会看到半个球嵌在地面里（地面在树局部 y = -7）
+  let dy = Math.max(options.up ?? 0.2 * base[1], 0);
+  let dz = base[2];
+  if (Math.hypot(dx, dz) < 1e-6) {
+    const angle = 2 * Math.PI * hash01(base[1], base[2], base[0]);
+    dx = Math.cos(angle);
+    dy = 0;
+    dz = Math.sin(angle);
+  }
+  const len = Math.hypot(dx, dy, dz);
+  const px = base[0] + (dx / len) * dist * es;
+  let py = base[1] + (dy / len) * dist * es;
+  const pz = base[2] + (dz / len) * dist * es;
+  // ② 噪声漂移（幅度随散开程度放大）
+  const nx = base[0] * NOISE_SCALE;
+  const ny = base[1] * NOISE_SCALE + time * NOISE_FLOW;
+  const nz = base[2] * NOISE_SCALE;
+  const amp = (options.drift ?? NOISE_BASE) + es * NOISE_GAIN;
+  const qx = px + snoise(nx, ny, nz) * amp;
+  py += snoise(nx + 31.7, ny + 31.7, nz + 31.7) * amp;
+  const qz = pz + snoise(nx + 74.3, ny + 74.3, nz + 74.3) * amp;
+  // ③ 螺旋
+  const yaw = es * 2 * Math.PI * base[1] * SWIRL_PER_UNIT_Y;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  out[0] = qx * c - qz * s;
+  out[1] = py;
+  out[2] = qx * s + qz * c;
+  return { yaw };
 }
