@@ -1,5 +1,6 @@
-// API 的全部 handler：创建树、读树、保存树（Task 7 加照片上传），以及按路径分发的 routeApi。
+// API 的全部 handler：创建树、读树、保存树、发照片上传 token，以及按路径分发的 routeApi。
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
+import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData';
 import { dataStore, photoStore } from './blob';
 import { HttpError, json } from './http';
@@ -92,6 +93,46 @@ export async function saveTree(request: Request, id: string): Promise<Response> 
   const { etag: newEtag } = await dataStore.putTree(next, etag);
   return json(200, { tree: toPublicTree(next), etag: newEtag }, { 'Cache-Control': 'no-store' });
 }
+
+/** POST /api/trees/:id/photos：验编辑密钥后让客户端直传；只允许写进本树的 photos/<id>/<frameId>.jpg */
+export async function requestPhotoUpload(request: Request, id: string): Promise<Response> {
+  const { tree } = await loadTreeOr404(id);
+  const key = bearerToken(request);
+  if (key === null || !verifyEditKey(key, tree.editKeyHash)) throw new HttpError(401, 'unauthorized');
+
+  let body: HandleUploadBody;
+  try {
+    body = (await request.json()) as HandleUploadBody;
+  } catch {
+    throw new HttpError(400, 'upload_failed');
+  }
+
+  const pathnamePattern = new RegExp(`^photos/${id}/[A-Za-z0-9_-]{8}\\.jpg$`);
+  try {
+    const result = await handleUpload({
+      body,
+      request,
+      token: photoStore.token(),
+      onBeforeGenerateToken: async (pathname) => {
+        if (!pathnamePattern.test(pathname)) throw new HttpError(400, 'invalid_pathname');
+        return {
+          allowedContentTypes: ['image/jpeg'],
+          maximumSizeInBytes: 512 * 1024,
+          addRandomSuffix: false,
+          cacheControlMaxAge: 31_536_000,
+        };
+      },
+    });
+    // handleUpload 返回的是 { type, clientToken } 对象，浏览器端 upload() 要的就是这个 JSON
+    return json(200, result, { 'Cache-Control': 'no-store' });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    console.error(e);
+    throw new HttpError(400, 'upload_failed');
+  }
+}
+
+/** 所有 /api/* 请求的入口：按路径和方法分发，统一把 HttpError 变成 { error }，其余异常变 500 */
 export async function routeApi(request: Request): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
@@ -101,7 +142,7 @@ export async function routeApi(request: Request): Promise<Response> {
     if (!id) {
       if (request.method === 'POST') return await createTree(request);
     } else if (photos) {
-      // Task 7 接 requestPhotoUpload
+      if (request.method === 'POST') return await requestPhotoUpload(request, id);
     } else {
       if (request.method === 'GET') return await getTree(request, id);
       if (request.method === 'PUT') return await saveTree(request, id);
