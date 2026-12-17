@@ -1,8 +1,6 @@
-// Vercel Functions 薄壳：vercel.json 把 /t/:id rewrite 到 /api/tree-page?id=:id，这里转给 treePage。
-// 默认导出要在这个文件里声明成 (request: Request) => Promise<Response>：Vercel 构建时读入口文件的签名决定按 Web 还是 (req, res) 调，
-// 只 re-export 别处的函数会被当成 Node 风格，返回的 Response 被丢掉。
+// Vercel Functions 薄壳：vercel.json 把 /t/:id rewrite 到 /api/tree-page?id=:id，这里转给 treePage 渲染带 OG 卡片的 HTML。
+// 只导出 HTTP 方法名的具名 handler：这个运行时（"type": "module" 的 ESM 函数）把 export default 一律当 Node 的 (req, res) 调，
+// 返回的 Response 被丢掉、请求挂到超时；Web 签名只认 export function GET(request) 这类名字或 fetch。
 import { treePage } from '../server/treePage.js';
 
-export default async function handler(request: Request): Promise<Response> {
-  return treePage(request);
-}
+export const GET = treePage;
