@@ -1,5 +1,6 @@
 import { HomePage } from './components/HomePage';
 import { CreateTree } from './components/CreateTree';
+import { TreePage } from './components/TreePage';
 import { parseRoute } from './utils/treeRoute';
 
 // 按 URL 分发页面。整页跳转切换（window.location），不做客户端路由
@@ -8,7 +9,9 @@ export default function App() {
   switch (route.kind) {
     case 'create':
       return <CreateTree />;
+    case 'tree':
+      return <TreePage id={route.id} editKeyFromHash={route.editKey} />;
     default:
-      return <HomePage />; // Task 13 加 case 'tree'
+      return <HomePage />;
   }
 }
