@@ -2,11 +2,13 @@ import React from 'react';
 
 interface UIOverlayProps {
   onStart: () => void;
+  /** 右下角"制作圣诞树"入口 */
+  onCreate: () => void;
   status: 'idle' | 'loading' | 'active' | 'error';
   errorMessage: string | null;
 }
 
-export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, status, errorMessage }) => {
+export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, onCreate, status, errorMessage }) => {
   return (
     <div className="absolute inset-0 pointer-events-none flex flex-col items-center justify-between p-8 z-10">
       
@@ -74,6 +76,14 @@ export const UIOverlay: React.FC<UIOverlayProps> = ({ onStart, status, errorMess
             </div>
          </div>
       </div>
+
+      {/* 右下角"制作圣诞树"入口：任何状态都可见（active 时底部的 Open Hand / Close Fist 在中间，这里空着） */}
+      <button
+        onClick={onCreate}
+        className="absolute bottom-6 right-6 pointer-events-auto text-xs uppercase tracking-widest text-yellow-500/80 hover:text-yellow-200 font-serif underline underline-offset-4"
+      >
+        Create a tree for someone
+      </button>
     </div>
   );
 };
