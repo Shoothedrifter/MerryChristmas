@@ -1,10 +1,10 @@
 // API 的全部 handler：创建树、读树、保存树、发照片上传 token，以及按路径分发的 routeApi。
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
-import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData';
-import { dataStore, photoStore } from './blob';
-import { HttpError, json } from './http';
-import { generateEditKey, generateSeed, generateTreeId, hashEditKey, verifyEditKey } from './keys';
+import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData.js';
+import { dataStore, photoStore } from './blob.js';
+import { HttpError, json } from './http.js';
+import { generateEditKey, generateSeed, generateTreeId, hashEditKey, verifyEditKey } from './keys.js';
 
 /** 写操作必须同源：没有 Origin 或 Origin 和请求自己的 host 不一致都拒掉，挡掉跨站表单 / fetch */
 export function requireSameOrigin(request: Request): void {

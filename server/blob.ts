@@ -1,8 +1,8 @@
 // 两个 Blob store 的薄封装：树数据（private，按 trees/<id>.json 存）和照片（public）。
 // 读写 token 只在服务端有；客户端上传走 handleUpload，不直接碰 token。
 import { BlobPreconditionFailedError, del, get, put } from '@vercel/blob';
-import type { StoredTree } from '../utils/treeData';
-import { HttpError } from './http';
+import type { StoredTree } from '../utils/treeData.js';
+import { HttpError } from './http.js';
 
 /** 两个 store 读写 token 的 env 变量名：Vercel 连接 store 时按前缀生成 <PREFIX>READ_WRITE_TOKEN（前缀 DATA_ / PHOTOS_ 替换默认的 BLOB_）。
  *  vite.config 刷新 env 时也靠它知道该刷新哪几个 key */

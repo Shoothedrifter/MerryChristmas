@@ -1,9 +1,9 @@
 // /t/:id 的分享卡片：抓构建出来的 index.html，把按树数据现拼的 OG meta 注入 </head> 前。
 // 静态 index.html 不知道是哪棵树，社交平台抓到的会是空卡片；这里让爬虫拿到带树名 / 祝福 / 首张照片的 HTML。
 // 编辑链接走 /edit/<id>（纯 index.html），不会把这个带 s-maxage 的 HTML 以空树的形态缓存到 CDN。
-import { dataStore } from './blob';
-import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData';
-import { treePath } from '../utils/treeRoute';
+import { dataStore } from './blob.js';
+import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData.js';
+import { treePath } from '../utils/treeRoute.js';
 
 /** 属性值转义：& 必须最先转，否则后面转出来的 &amp; 又会被当成 & 再转一次 */
 export function escapeHtmlAttr(s: string): string {

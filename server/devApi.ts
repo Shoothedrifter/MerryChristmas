@@ -2,7 +2,7 @@
 // 这样本地和 Vercel Functions 跑的是同一份 handler（api/*.ts 只是薄壳）。
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { routeApi } from './handlers';
+import { routeApi } from './handlers.js';
 
 /** Node 的 IncomingMessage → fetch 的 Request；GET / HEAD 不能带 body，其他方法把请求流接进去 */
 export function toWebRequest(req: IncomingMessage): Request {
