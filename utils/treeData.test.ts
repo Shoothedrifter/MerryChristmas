@@ -68,6 +68,8 @@ describe('isPhotoUrlOf / generateFrameId / toPublicTree', () => {
     expect(isPhotoUrlOf(ID, 'frame001', photo(ID, 'frame001'))).toBe(true);
     expect(isPhotoUrlOf(ID, 'frame001', photo('OtherTree99', 'frame001'))).toBe(false);
     expect(isPhotoUrlOf(ID, 'frame001', 'https://store123.public.blob.vercel-storage.com/trees/x.json')).toBe(false);
+    // 路径对但 host 不是 photos store 也不行
+    expect(isPhotoUrlOf(ID, 'frame001', `https://example.com/photos/${ID}/frame001.jpg`)).toBe(false);
   });
   it('generateFrameId：8 字符 base64url，连生成 20 个不重复', () => {
     const ids = Array.from({ length: 20 }, generateFrameId);

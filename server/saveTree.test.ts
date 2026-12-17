@@ -89,7 +89,8 @@ describe('PUT /api/trees/:id', () => {
   it('成功：createdAt 保留库里的、updatedAt 更新、editKeyHash 保留、响应无 editKeyHash、Cache-Control no-store', async () => {
     const { tree, editKey } = await created();
     const before = fake.map.get(tree.id)!.tree;
-    const next: TreeData = { ...tree, title: 'Our tree', updatedAt: '1999-01-01T00:00:00.000Z' };
+    // 请求里的 createdAt / updatedAt 故意不一样：createdAt 要以库里的为准，updatedAt 要刷新
+    const next: TreeData = { ...tree, title: 'Our tree', createdAt: '1999-01-01T00:00:00.000Z', updatedAt: '1999-01-01T00:00:00.000Z' };
     const r = await save(next, editKey);
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('no-store');
@@ -100,6 +101,7 @@ describe('PUT /api/trees/:id', () => {
     expect(body.tree.editKeyHash).toBeUndefined();
     expect(body.etag).not.toBe('"e1"');
     expect(fake.map.get(tree.id)!.tree.editKeyHash).toBe(before.editKeyHash);
+    expect(fake.map.get(tree.id)!.tree.createdAt).toBe(before.createdAt);
   });
   it('不再被引用的旧照片收到 del，仍在的没有；del 失败不影响保存', async () => {
     const { tree, editKey } = await created();
