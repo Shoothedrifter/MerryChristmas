@@ -80,7 +80,9 @@ export async function saveTree(request: Request, id: string): Promise<Response> 
   // createdAt 和 editKeyHash 以库里的为准，客户端改不了
   const next: StoredTree = { ...data, createdAt: current.createdAt, updatedAt: new Date().toISOString(), editKeyHash: current.editKeyHash };
 
-  // 被换掉的照片顺手删掉；删失败不算保存失败，只是多留几个孤儿 blob
+  // 先存树再删被换掉的照片：反过来（先删后存）一旦存失败（并发 409 / Blob 故障），库里的树还指着已经删掉的 blob。
+  // 删失败不算保存失败，只是多留几个孤儿 blob
+  const { etag: newEtag } = await dataStore.putTree(next, etag);
   const stale = current.frames.map((f) => f.photoUrl).filter((u) => !next.frames.some((f) => f.photoUrl === u));
   if (stale.length > 0) {
     try {
@@ -90,7 +92,6 @@ export async function saveTree(request: Request, id: string): Promise<Response> 
     }
   }
 
-  const { etag: newEtag } = await dataStore.putTree(next, etag);
   return json(200, { tree: toPublicTree(next), etag: newEtag }, { 'Cache-Control': 'no-store' });
 }
 

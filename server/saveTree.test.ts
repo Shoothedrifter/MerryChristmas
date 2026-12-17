@@ -20,6 +20,7 @@ vi.mock('./blob', () => ({
 }));
 
 import { routeApi } from './handlers';
+import { HttpError } from './http';
 
 const ORIGIN = 'https://merry.example';
 const req = (method: string, path: string, init: RequestInit = {}) => new Request(`${ORIGIN}${path}`, { method, ...init });
@@ -116,6 +117,21 @@ describe('PUT /api/trees/:id', () => {
     fake.del.mockRejectedValueOnce(new Error('blob down'));
     const r3 = await save({ ...t2.tree, frames: [] }, editKey, t2.etag);
     expect(r3.status).toBe(200);
+  });
+  it.each([
+    ['并发：etag 前置条件在 putTree 里才不成立', () => new HttpError(409, 'etag_mismatch'), 409],
+    ['Blob 故障', () => new Error('blob down'), 500],
+  ])('putTree 失败（%s）→ 旧照片不 del，库里的树还指着它', async (_why, error, status) => {
+    const { tree, editKey } = await created();
+    const url = (f: string) => `https://s.public.blob.vercel-storage.com/photos/${tree.id}/${f}.jpg`;
+    const fr = (id: string, slot: number, photoUrl: string) => ({ id, slot, photoUrl, message: '' });
+    const t1 = (await (await save({ ...tree, frames: [fr('frameA01', 0, url('frameA01'))] }, editKey)).json()) as { tree: TreeData; etag: string };
+    // If-Match 和库里的 etag 比对通过之后、putTree 之前，另一个编辑者刚好存进去：真实 store 抛 BlobPreconditionFailedError（blob.ts 转成 409）
+    fake.putTree.mockRejectedValueOnce(error());
+    const r2 = await save({ ...t1.tree, frames: [] }, editKey, t1.etag);
+    expect(r2.status).toBe(status);
+    expect(fake.del).not.toHaveBeenCalled();
+    expect(fake.map.get(tree.id)!.tree.frames.map((f) => f.photoUrl)).toEqual([url('frameA01')]);
   });
   it('创建返回的 editKey 能通过后续 PUT 的鉴权（spec §9）', async () => {
     const { tree, editKey } = await created();
