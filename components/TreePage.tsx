@@ -1,6 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ApiError, getTree } from '../services/treeApi';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, getTree, uploadPhoto } from '../services/treeApi';
 import { loadEditKey, saveEditKey } from '../services/editKeyStore';
+import { compressPhoto } from '../services/photoCompress';
+import { applySlots } from '../utils/frameSlots';
+import { generateFrameId } from '../utils/treeData';
 import { treeEditPath, treePath } from '../utils/treeRoute';
 import type { TreeData } from '../utils/treeData';
 import { SharedState } from '../types';
@@ -37,6 +40,26 @@ interface TreeEditorProps {
 const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, editKey, sharedState }) => {
   const auto = useAutoSave(initialTree, initialEtag, editKey);
   const [previewing, setPreviewing] = useState(false);
+  const update = auto.update;
+  // 上传 / 排序 / 删除都是异步之后才改 frames，闭包里的 auto.tree 会旧：每次渲染同步到 ref，改的时候读 ref
+  const treeRef = useRef(auto.tree);
+  treeRef.current = auto.tree;
+  const uploadAndAdd = useCallback(
+    async (file: File) => {
+      const blob = await compressPhoto(file); // 解不开 → PhotoDecodeError 抛出去，面板接住提示
+      const frameId = generateFrameId();
+      const photoUrl = await uploadPhoto(id, editKey, frameId, blob);
+      update({ frames: applySlots([...treeRef.current.frames, { id: frameId, slot: 0, photoUrl, message: '' }]) });
+    },
+    [id, editKey, update],
+  );
+  const reorder = (i: number, dir: -1 | 1) => {
+    const frames = [...treeRef.current.frames];
+    [frames[i], frames[i + dir]] = [frames[i + dir], frames[i]];
+    update({ frames: applySlots(frames) });
+  };
+  const remove = (i: number) => update({ frames: applySlots(treeRef.current.frames.filter((_, j) => j !== i)) });
+  const message = (i: number, text: string) => update({ frames: treeRef.current.frames.map((f, j) => (j === i ? { ...f, message: text } : f)) });
   const onReload = () => {
     getTree(id, editKey)
       .then((r) => auto.replace(r.tree, r.etag))
@@ -55,6 +78,10 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           onRetry={auto.retry}
           onReload={onReload}
           onPreview={() => setPreviewing(true)}
+          onUploadPhoto={uploadAndAdd}
+          onReorder={reorder}
+          onRemove={remove}
+          onMessage={message}
         />
       )}
       {previewing && (

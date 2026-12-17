@@ -1,6 +1,7 @@
 // 相框位：12 个挂在树上的固定位置，沿黄金角螺旋从底部均匀绕到顶部。
 // 位置由 seed 决定（每棵树自己的布局），照片按顺序分配到其中若干个位上（assignSlots）。
 import { GOLDEN_ANGLE, TREE_BASE_RADIUS, TREE_TOP_Y, TRUNK_TOP_Y, TIER_RADIUS_MARGIN } from './particleDistribution';
+import type { PhotoFrame } from './treeData';
 
 export const FRAME_SLOT_COUNT = 12;
 
@@ -44,4 +45,10 @@ export function assignSlots(count: number): number[] {
   if (count <= 0) return [];
   if (count === 1) return [5];
   return Array.from({ length: count }, (_, i) => Math.floor((i * (FRAME_SLOT_COUNT - 1)) / (count - 1)));
+}
+
+/** 按给定顺序重新赋 slot（第 i 张放到 assignSlots(n)[i]），返回新数组，不动输入 */
+export function applySlots(frames: readonly PhotoFrame[]): PhotoFrame[] {
+  const slots = assignSlots(frames.length);
+  return frames.map((frame, i) => ({ ...frame, slot: slots[i] }));
 }

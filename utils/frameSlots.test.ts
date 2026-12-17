@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GOLDEN_ANGLE, TREE_BASE_RADIUS, TIER_RADIUS_MARGIN } from './particleDistribution';
 import { createSeededRandom } from './seededRandom';
-import { FRAME_SLOT_COUNT, assignSlots, generateFrameSlots } from './frameSlots';
+import { FRAME_SLOT_COUNT, applySlots, assignSlots, generateFrameSlots } from './frameSlots';
 
 const pOf = (i: number) => 0.08 + (0.78 * i) / 11;
 const tipRadius = (i: number) => TREE_BASE_RADIUS * (1 - pOf(i)) + TIER_RADIUS_MARGIN;
@@ -73,5 +73,18 @@ describe('assignSlots', () => {
       expect(s).toHaveLength(n);
       s.forEach((v, i) => { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(11); if (i > 0) expect(v).toBeGreaterThan(s[i - 1]); });
     }
+  });
+});
+
+describe('applySlots', () => {
+  const f = (id: string, slot: number) => ({ id, slot, photoUrl: `https://x/photos/t/${id}.jpg`, message: '' });
+  it('按顺序赋 slot：3 个 → [0, 5, 11]；1 个 → [5]；空 → []', () => {
+    expect(applySlots([f('a', 7), f('b', 2), f('c', 9)]).map((x) => [x.id, x.slot])).toEqual([['a', 0], ['b', 5], ['c', 11]]);
+    expect(applySlots([f('a', 3)]).map((x) => x.slot)).toEqual([5]);
+    expect(applySlots([])).toEqual([]);
+  });
+  it('不改原数组，其他字段原样保留', () => {
+    const src = [f('a', 1)]; const out = applySlots(src);
+    expect(src[0].slot).toBe(1); expect(out[0]).not.toBe(src[0]); expect(out[0].photoUrl).toBe(src[0].photoUrl);
   });
 });
