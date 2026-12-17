@@ -4,10 +4,11 @@ import { BlobPreconditionFailedError, del, get, put } from '@vercel/blob';
 import type { StoredTree } from '../utils/treeData';
 import { HttpError } from './http';
 
-/** 两个 store 的读写 token 都从 env 读；缺任何一个说明环境没配好，直接 500 */
+/** 两个 store 的读写 token 都从 env 读；缺任何一个说明环境没配好，直接 500。
+ *  变量名是 Vercel 连接 store 时按前缀生成的 <PREFIX>READ_WRITE_TOKEN（前缀 DATA_ / PHOTOS_ 替换默认的 BLOB_） */
 export function requireBlobTokens(): { data: string; photos: string } {
-  const data = process.env.DATA_BLOB_READ_WRITE_TOKEN;
-  const photos = process.env.PHOTOS_BLOB_READ_WRITE_TOKEN;
+  const data = process.env.DATA_READ_WRITE_TOKEN;
+  const photos = process.env.PHOTOS_READ_WRITE_TOKEN;
   if (!data || !photos) throw new HttpError(500, 'blob_not_configured');
   return { data, photos };
 }

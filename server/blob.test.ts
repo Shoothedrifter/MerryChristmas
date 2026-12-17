@@ -18,12 +18,12 @@ const tree: StoredTree = {
 const caught = (fn: () => unknown): HttpError => { try { fn(); } catch (e) { return e as HttpError; } throw new Error('没抛'); };
 
 beforeEach(() => {
-  process.env.DATA_BLOB_READ_WRITE_TOKEN = 'tok-data';
-  process.env.PHOTOS_BLOB_READ_WRITE_TOKEN = 'tok-photos';
+  process.env.DATA_READ_WRITE_TOKEN = 'tok-data';
+  process.env.PHOTOS_READ_WRITE_TOKEN = 'tok-photos';
 });
 afterEach(() => {
-  delete process.env.DATA_BLOB_READ_WRITE_TOKEN;
-  delete process.env.PHOTOS_BLOB_READ_WRITE_TOKEN;
+  delete process.env.DATA_READ_WRITE_TOKEN;
+  delete process.env.PHOTOS_READ_WRITE_TOKEN;
   vi.mocked(get).mockReset();
   vi.mocked(put).mockReset();
   vi.mocked(del).mockReset();
@@ -56,7 +56,7 @@ describe('server/blob.ts', () => {
     await expect(dataStore.putTree(tree, '"old"')).rejects.toSatisfy((x: unknown) => x instanceof HttpError && x.status === 409 && x.code === 'etag_mismatch');
   });
   it('缺 token → HttpError 500 blob_not_configured', () => {
-    delete process.env.PHOTOS_BLOB_READ_WRITE_TOKEN;
+    delete process.env.PHOTOS_READ_WRITE_TOKEN;
     const e = caught(() => requireBlobTokens());
     expect(e).toBeInstanceOf(HttpError);
     expect(e.status).toBe(500);
