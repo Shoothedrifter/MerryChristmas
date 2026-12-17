@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useRef } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { SharedState } from '../types';
@@ -12,7 +12,7 @@ export interface PhotoFramesProps {
   /** 按树的 seed 生成的 12 个相框位（Scene 算好的，和装饰球避让用同一份） */
   slots: FrameSlot[];
   sharedState: React.MutableRefObject<SharedState>;
-  /** Task 15 用：点到某个相框 */
+  /** 点到某个相框 */
   onSelect?: (frame: PhotoFrame) => void;
 }
 
@@ -48,7 +48,8 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
 // 树上的相框：灰白底 + 照片，位置 / 朝向由 slot 决定，跟着粒子云一起散开。
 // 用 meshBasicMaterial 不吃灯光，也不会超过 SelectiveBloom 的阈值 1.0 被提亮；底色 #d8d2c8 偏灰白是给 ACES 留的余量
-export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedState }) => {
+export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedState, onSelect }) => {
+  const gl = useThree((s) => s.gl);
   const groups = useRef(new Map<string, THREE.Group>());
   // 写位姿用的临时对象，避免每帧分配
   const scratch = useMemo(
@@ -75,6 +76,7 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
   });
 
   if (!frames.length) return null;
+  // hover / click 的 handler 挂在相框 group 上：R3F 的事件沿 three 对象树冒泡，白底和照片两个 mesh 命中都会触发
   return (
     <group name="photo-frames">
       {frames.map((f) => {
@@ -87,6 +89,18 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
             ref={(g) => {
               if (g) groups.current.set(f.id, g);
               else groups.current.delete(f.id);
+            }}
+            onPointerOver={(e) => {
+              e.stopPropagation();
+              gl.domElement.style.cursor = 'pointer';
+            }}
+            onPointerOut={(e) => {
+              e.stopPropagation();
+              gl.domElement.style.cursor = '';
+            }}
+            onClick={(e) => {
+              e.stopPropagation();
+              onSelect?.(f);
             }}
           >
             <mesh name="photo-backing">

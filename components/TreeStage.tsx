@@ -5,8 +5,9 @@ import { HandTracker } from './HandTracker';
 import { FilmGrain } from './FilmGrain';
 import { TreeTitle } from './TreeTitle';
 import { ViewerHint } from './ViewerHint';
+import { PhotoViewer } from './PhotoViewer';
 import { SharedState } from '../types';
-import type { TreeData } from '../utils/treeData';
+import type { PhotoFrame, TreeData } from '../utils/treeData';
 
 export interface TreeStageProps {
   tree: TreeData;
@@ -23,13 +24,15 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
   }, []);
   // 手势开关：off → loading（要摄像头、加载 MediaPipe）→ active / error
   const [gesture, setGesture] = useState<'off' | 'loading' | 'active' | 'error'>('off');
+  // 点到的相框：有值就弹 viewer
+  const [viewerFrame, setViewerFrame] = useState<PhotoFrame | null>(null);
 
   const linkClass = 'pointer-events-auto text-yellow-500/80 hover:text-yellow-200 underline underline-offset-4';
   return (
     <div className="relative w-full h-screen bg-black">
       <div className="absolute inset-0 z-0">
         <SceneBoundary>
-          <Scene sharedState={sharedState} tree={tree} />
+          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} />
         </SceneBoundary>
       </div>
 
@@ -57,6 +60,8 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
           sharedState={sharedState}
         />
       )}
+
+      {viewerFrame && <PhotoViewer frame={viewerFrame} onClose={() => setViewerFrame(null)} />}
 
       <FilmGrain />
     </div>

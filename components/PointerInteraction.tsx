@@ -1,7 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { useThree } from '@react-three/fiber';
+import * as THREE from 'three';
 import { SharedState } from '../types';
-import { PointerEventLike, pointerTarget, reducePointer } from '../utils/pointerInteraction';
+import { PointerEventLike, pointerTarget, reducePointer, toNdc } from '../utils/pointerInteraction';
 
 interface PointerInteractionProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -11,13 +12,27 @@ interface PointerInteractionProps {
 // 只注册监听，不渲染任何东西。
 export const PointerInteraction: React.FC<PointerInteractionProps> = ({ sharedState }) => {
   const domElement = useThree((s) => s.gl.domElement);
+  const scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera);
   const active = useRef<ReadonlySet<number>>(new Set());
+  // 点相框是看照片，不算"按住散开"：pointerdown 时对相框做一次 raycast
+  const { raycaster, ndc } = useMemo(() => ({ raycaster: new THREE.Raycaster(), ndc: new THREE.Vector2() }), []);
   useEffect(() => {
+    const hitsPhotoFrame = (e: PointerEvent) => {
+      const frames = scene.getObjectByName('photo-frames');
+      if (!frames) return false;
+      toNdc(e.clientX, e.clientY, domElement.getBoundingClientRect(), ndc);
+      raycaster.setFromCamera(ndc, camera);
+      return raycaster.intersectObject(frames, true).length > 0;
+    };
     const apply = (event: PointerEventLike) => {
       active.current = reducePointer(active.current, event);
       sharedState.current.pointerTarget = pointerTarget(active.current);
     };
-    const onDown = (e: PointerEvent) => apply({ type: 'down', id: e.pointerId });
+    const onDown = (e: PointerEvent) => {
+      if (hitsPhotoFrame(e)) return;
+      apply({ type: 'down', id: e.pointerId });
+    };
     const onUp = (e: PointerEvent) => apply({ type: 'up', id: e.pointerId });
     const onCancel = (e: PointerEvent) => apply({ type: 'cancel', id: e.pointerId });
     const onBlur = () => apply({ type: 'blur', id: -1 });
@@ -35,6 +50,6 @@ export const PointerInteraction: React.FC<PointerInteractionProps> = ({ sharedSt
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [domElement, sharedState]);
+  }, [domElement, scene, camera, sharedState, raycaster, ndc]);
   return null;
 };

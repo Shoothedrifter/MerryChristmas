@@ -36,3 +36,12 @@ export function pointerTarget(active: ReadonlySet<number>): 0 | 1 {
 export function resolveExpansionTarget(targetExpansion: number, pointer: number): number {
   return Math.max(targetExpansion, pointer);
 }
+
+export interface NdcOut { x: number; y: number }
+
+// 屏幕坐标 → 相机的归一化设备坐标（Raycaster.setFromCamera 要的格式）。rect 是 canvas 的 getBoundingClientRect()；
+// 结果写进 out 不新建对象。宽或高为 0（canvas 还没布局）时给 0，不出 NaN
+export function toNdc(clientX: number, clientY: number, rect: { left: number; top: number; width: number; height: number }, out: NdcOut): void {
+  out.x = rect.width ? ((clientX - rect.left) / rect.width) * 2 - 1 : 0;
+  out.y = rect.height ? -((clientY - rect.top) / rect.height) * 2 + 1 : 0;
+}
