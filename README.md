@@ -100,6 +100,22 @@ If the camera stream is not ready within 10 seconds, the app shows an error with
 
 `npm run build` produces a static site in `dist/` that can be hosted on any static file server. Serve it over HTTPS, otherwise browsers will not grant camera access.
 
+The memory tree pages (`/create`, `/t/<id>`, `/edit/<id>`) and the `/api/*` routes they call run on Vercel Functions and keep their data in Vercel Blob, so that part only works on Vercel with the storage below set up.
+
+### Storage
+
+Create two Blob stores in the Vercel project — `memory-tree-data` (private; tree metadata) and `memory-tree-photos` (public; uploaded photos) — and connect both to the project. Vercel injects the tokens as `DATA_READ_WRITE_TOKEN` / `PHOTOS_READ_WRITE_TOKEN` (the store's prefix replaces `BLOB_` in the default `BLOB_READ_WRITE_TOKEN`), and the server reads exactly those names — see `server/blob.ts` and `.env.example`. A Secret variable's key can't be renamed once created and its value can't be copied out of the Dashboard, so the code follows the Dashboard, not the other way round.
+
+For local development: `npx vercel login` → `npx vercel link` → `npx vercel env pull .env.local`. While the stores are connected to Production + Preview only, the tokens are Secrets and come down as `[SENSITIVE]` placeholders. To get real values locally, open the store's **Projects** tab → ⋯ next to the project → *Update Project Connection*, add **Development**, then pull again.
+
+### Links
+
+The link to share with friends is `/t/<id>`. The edit link is `/edit/<id>#k=<key>` — keep it to yourself; anyone who has it can edit the tree.
+
+### Access from mainland China
+
+`*.vercel.app` is unreliable from mainland China. For an audience there, attach your own domain (Vercel project → Settings → Domains).
+
 ## Upgrading MediaPipe
 
 `@mediapipe/tasks-vision` is pinned to an exact version, and its WASM files are loaded from a CDN at a URL that has to match. After upgrading the package, update `MEDIAPIPE_VERSION` in `services/mediapipeConfig.ts` as well. `npm test` checks that the URL points at the installed version.
