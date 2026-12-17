@@ -23,3 +23,8 @@ dist-ssr
 *.sln
 *.sw?
 docs/
+.vercel
+.env*
+
+# .env.example 要进 git（告诉后来的人要配哪些变量），其余 .env* 都忽略
+!.env.example
