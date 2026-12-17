@@ -1,0 +1,65 @@
+// /t/:id 的分享卡片：抓构建出来的 index.html，把按树数据现拼的 OG meta 注入 </head> 前。
+// 静态 index.html 不知道是哪棵树，社交平台抓到的会是空卡片；这里让爬虫拿到带树名 / 祝福 / 首张照片的 HTML。
+// 编辑链接走 /edit/<id>（纯 index.html），不会把这个带 s-maxage 的 HTML 以空树的形态缓存到 CDN。
+import { dataStore } from './blob';
+import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData';
+import { treePath } from '../utils/treeRoute';
+
+/** 属性值转义：& 必须最先转，否则后面转出来的 &amp; 又会被当成 & 再转一次 */
+export function escapeHtmlAttr(s: string): string {
+  return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** 卡片标题：树名 → "A Christmas tree for {to}" → 默认文案 */
+export function ogTitle(tree: TreeData): string {
+  if (tree.title) return tree.title;
+  if (tree.to) return `A Christmas tree for ${tree.to}`;
+  return 'A Christmas tree made for you';
+}
+
+/** 卡片描述：有送树人就带上，没有就只剩操作提示 */
+export function ogDescription(tree: TreeData): string {
+  return tree.from ? `From ${tree.from} — tap a photo to see the memory.` : 'Tap a photo to see the memory.';
+}
+
+/** 若干行 <meta>，每行 \n 连接；没有照片就没有 og:image（社交平台会按无图卡片渲染） */
+export function buildOgTags(tree: TreeData, pageUrl: string): string {
+  const lines = [
+    `<meta property="og:title" content="${escapeHtmlAttr(ogTitle(tree))}">`,
+    `<meta property="og:description" content="${escapeHtmlAttr(ogDescription(tree))}">`,
+    '<meta property="og:type" content="website">',
+    `<meta property="og:url" content="${escapeHtmlAttr(pageUrl)}">`,
+    '<meta name="twitter:card" content="summary_large_image">',
+  ];
+  const photo = tree.frames.find((f) => f.photoUrl);
+  // photoUrl 是 Blob 的公开地址（校验过域名和路径，不含用户文字），直接放进去
+  if (photo) lines.push(`<meta property="og:image" content="${photo.photoUrl}">`);
+  return lines.join('\n');
+}
+
+/** 插在 </head> 前；tags 为空原样返回 */
+export function injectOg(html: string, tags: string): string {
+  if (!tags) return html;
+  return html.replace('</head>', `${tags}</head>`);
+}
+
+/** Vercel Functions 入口：?id=<treeId>。查树 + 抓 index.html 任一步失败都回 503 且不缓存 */
+export async function treePage(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const id = url.searchParams.get('id') ?? '';
+  try {
+    // id 格式不对的不查 store，直接当树不存在
+    const tree = TREE_ID_PATTERN.test(id) ? ((await dataStore.getTree(id))?.tree ?? null) : null;
+    const res = await fetch(new URL('/index.html', url).href);
+    if (!res.ok) throw new Error(`index.html ${res.status}`);
+    const html = await res.text();
+    return new Response(injectOg(html, tree ? buildOgTags(tree, new URL(treePath(id), url).href) : ''), {
+      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' },
+    });
+  } catch {
+    return new Response('Something went wrong loading the page. Please try again in a moment.', {
+      status: 503,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' },
+    });
+  }
+}
