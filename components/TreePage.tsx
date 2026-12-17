@@ -1,9 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ApiError, getTree } from '../services/treeApi';
 import { loadEditKey, saveEditKey } from '../services/editKeyStore';
+import { treeEditPath, treePath } from '../utils/treeRoute';
 import type { TreeData } from '../utils/treeData';
 import { SharedState } from '../types';
 import { TreeStage } from './TreeStage';
+import { EditorPanel } from './EditorPanel';
+import { useAutoSave } from './useAutoSave';
 
 export interface TreePageProps {
   id: string;
@@ -22,7 +25,51 @@ const Centered: React.FC<React.PropsWithChildren> = ({ children }) => (
   <div className="relative w-full h-screen bg-black flex flex-col items-center justify-center gap-3 font-serif text-center p-8">{children}</div>
 );
 
-// /t/<id> 和 /edit/<id> 共用的页面：先取树数据，到手后交给 TreeStage
+interface TreeEditorProps {
+  id: string;
+  initialTree: TreeData;
+  initialEtag: string;
+  editKey: string;
+  sharedState: React.MutableRefObject<SharedState>;
+}
+
+// 编辑模式：舞台照常渲染（改树名 / 照片能立刻看到效果），旁边是自动保存的面板。预览 = 把面板藏起来按观看者的样子看
+const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, editKey, sharedState }) => {
+  const auto = useAutoSave(initialTree, initialEtag, editKey);
+  const [previewing, setPreviewing] = useState(false);
+  const onReload = () => {
+    getTree(id, editKey)
+      .then((r) => auto.replace(r.tree, r.etag))
+      .catch(() => {});
+  };
+  return (
+    <>
+      <TreeStage tree={auto.tree} sharedState={sharedState} />
+      {!previewing && (
+        <EditorPanel
+          tree={auto.tree}
+          status={auto.status}
+          viewUrl={window.location.origin + treePath(id)}
+          editUrl={window.location.origin + treeEditPath(id, editKey)}
+          onChange={auto.update}
+          onRetry={auto.retry}
+          onReload={onReload}
+          onPreview={() => setPreviewing(true)}
+        />
+      )}
+      {previewing && (
+        <button
+          onClick={() => setPreviewing(false)}
+          className="absolute top-6 right-6 z-30 font-serif text-sm tracking-widest uppercase text-yellow-200 underline underline-offset-4"
+        >
+          Back to editing
+        </button>
+      )}
+    </>
+  );
+};
+
+// /t/<id> 和 /edit/<id> 共用的页面：先取树数据，到手后有编辑密钥就进编辑模式，否则交给 TreeStage 观看
 export const TreePage: React.FC<TreePageProps> = ({ id, editKeyFromHash }) => {
   // useState 的初始化函数在 StrictMode 下也会跑两遍，这里的两件事都幂等：存同一个 key、去掉同一个 hash
   const [key] = useState(() => {
@@ -55,7 +102,13 @@ export const TreePage: React.FC<TreePageProps> = ({ id, editKeyFromHash }) => {
     };
   }, [id, key, attempt]);
 
-  if (state.status === 'ready') return <TreeStage tree={state.tree} sharedState={sharedState} />;
+  if (state.status === 'ready') {
+    return key ? (
+      <TreeEditor id={id} initialTree={state.tree} initialEtag={state.etag} editKey={key} sharedState={sharedState} />
+    ) : (
+      <TreeStage tree={state.tree} sharedState={sharedState} />
+    );
+  }
   if (state.status === 'missing') {
     return (
       <Centered>
