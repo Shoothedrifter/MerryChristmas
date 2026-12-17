@@ -8,6 +8,7 @@ import { SpiralLights } from './SpiralLights';
 import { StarDust } from './StarDust';
 import { TopStar } from './TopStar';
 import { Ornaments } from './Ornaments';
+import { PhotoFrames } from './PhotoFrames';
 import { CameraFraming } from './CameraFraming';
 import { PointerInteraction } from './PointerInteraction';
 import { SharedState } from '../types';
@@ -17,14 +18,19 @@ import { BLOOM_LAYER } from '../utils/particleConstants';
 import { CAMERA_FOV } from '../utils/framing';
 import { createSeededRandom } from '../utils/seededRandom';
 import { generateFrameSlots } from '../utils/frameSlots';
-import type { TreeData } from '../utils/treeData';
+import type { PhotoFrame, TreeData } from '../utils/treeData';
 import * as THREE from 'three';
 
 interface SceneProps {
   sharedState: React.MutableRefObject<SharedState>;
   /** 有树 → 装饰布局按 tree.seed 固定；没有（首页）→ 照旧随机 */
   tree?: TreeData;
+  /** 点到某个相框时的回调；首页没有相框，不传 */
+  onSelectFrame?: (frame: PhotoFrame) => void;
 }
+
+// 没有树时的 frames：必须是模块级常量，理由同 Ornaments 的 NO_AVOID（默认值写 [] 每次渲染都是新引用）
+const EMPTY_FRAMES: PhotoFrame[] = [];
 
 // 每帧把目标值平滑成当前的展开程度。目标值取手势和指针按住的较大值，两种输入可以叠加。
 // 平滑放在渲染循环里按 delta 计算，而不是在约 30fps 的摄像头循环里，这样与检测帧率、渲染帧率都无关。
@@ -66,14 +72,14 @@ const Floor: React.FC = () => {
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({ sharedState, tree }) => {
+export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame }) => {
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
   // 有树时随机源按 seed 播种；同一个人每次打开 /t/<id> 看到的装饰布局都一样
   const random = useMemo(() => (tree ? createSeededRandom(tree.seed) : Math.random), [tree?.seed]);
   // 相框位必须在 Ornaments 之前消耗 random（父组件的 useMemo 先于子组件执行），
-  // 消耗顺序决定了同 seed 可重现；Task 14 用 frameSlots 渲染相框，这里先只拿它算装饰球要避开的点
+  // 消耗顺序决定了同 seed 可重现；装饰球避开这些点，相框本身也挂在上面
   const frameSlots = useMemo(() => (tree ? generateFrameSlots(random) : []), [random]);
   const avoid = useMemo(() => frameSlots.map((s) => s.position), [frameSlots]);
   return (
@@ -104,6 +110,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree }) => {
       <group position={[0, -2, 0]}>
         <TreePoints sharedState={sharedState} />
         <Ornaments sharedState={sharedState} random={random} avoid={avoid} />
+        <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} />
         <SpiralLights sharedState={sharedState} />
       </group>
       {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移 */}
