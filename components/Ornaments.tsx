@@ -23,7 +23,14 @@ import {
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
+  /** 随机源：有树时是按 seed 播种的，同一棵树每次加载布局都一样；没传就照旧 Math.random */
+  random?: () => number;
+  /** 要避开的相框位（树局部坐标），装饰球不往相框前面挤 */
+  avoid?: ReadonlyArray<readonly [number, number, number]>;
 }
+
+// avoid 的默认值必须是模块级常量：写 `avoid = []` 每次渲染都是新数组，下面 useMemo 的依赖失效，首页布局会每帧变
+const NO_AVOID: ReadonlyArray<readonly [number, number, number]> = [];
 
 // GLB 模型放 public/models 下由 Vite 从根路径服务
 const BOW_MODEL_URL = '/models/bow_cranberry_satin.glb';
@@ -139,7 +146,7 @@ const Y_AXIS = new THREE.Vector3(0, 1, 0);
 // 树底的 28 个礼物盒（三种 GLB 模型 × 包装纸颜色变体）、枝上的 48 个装饰球、10 个蝴蝶结（GLB）、12 片雪花（GLB）、6 个小雪人（GLB）。
 // 每个 GLB primitive 一个 instancedMesh。挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
-export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
+export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID }) => {
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
   // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组
@@ -156,7 +163,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
   const snowflakeParts = useModelParts(SNOWFLAKE_MODEL_URL);
   const snowmanParts = useModelParts(SNOWMAN_MODEL_URL, normalizeSnowman);
 
-  const gifts = useMemo(() => generateGifts(), []);
+  const gifts = useMemo(() => generateGifts(random), [random]);
   // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
   const giftsByKey = useMemo(
     () => GIFT_VARIANTS.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
@@ -173,17 +180,17 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState }) => {
       }),
     [giftParts0, giftParts1, giftParts2],
   );
-  // 先放挂件（三种共用占用表互相避让），装饰球再避开它们
+  // 先放挂件（三种共用占用表互相避让），装饰球再避开它们和相框位
   const { metalBalls, matteBalls, bows, snowflakes, snowmen } = useMemo(() => {
-    const hangers = generateTreeHangers();
+    const hangers = generateTreeHangers(random);
     const occupied = [...hangers.bows, ...hangers.snowflakes, ...hangers.snowmen].map((h) => h.position);
-    const all = generateOrnamentBalls(Math.random, occupied);
+    const all = generateOrnamentBalls(random, [...occupied, ...avoid]);
     return {
       ...hangers,
       metalBalls: all.filter((b) => b.finish === 'metal'),
       matteBalls: all.filter((b) => b.finish === 'matte'),
     };
-  }, []);
+  }, [random, avoid]);
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
