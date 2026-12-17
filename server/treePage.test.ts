@@ -74,6 +74,14 @@ describe('treePage', () => {
     expect(html).not.toContain('<script>');
     expect(html).toContain('content="&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;"');
   });
+  it('photoUrl 的 query 里带引号和 <script> → og:image 转义，原字符不出现（XSS）', async () => {
+    vi.stubGlobal('fetch', fetchTemplate());
+    // isPhotoUrlOf 比对的是 new URL() 解析后的 pathname，query 里的引号和尖括号会原样留在存进 Blob 的字符串里，能通过校验
+    fake.tree = { ...base, frames: [{ id: 'frame001', slot: 5, photoUrl: `${photo('frame001')}?x="><script>alert(1)</script>`, message: '' }] };
+    const html = await (await treePage(page())).text();
+    expect(html).toContain(`<meta property="og:image" content="${photo('frame001')}?x=&quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;">`);
+    expect(html).not.toContain('<script>alert(1)');
+  });
   it('抓 index.html 失败 → 503 文字页，no-store（Review Focus 4）', async () => {
     fake.tree = { ...base };
     vi.stubGlobal('fetch', vi.fn(async () => new Response('nope', { status: 500 })));

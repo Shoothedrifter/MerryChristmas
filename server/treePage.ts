@@ -32,8 +32,8 @@ export function buildOgTags(tree: TreeData, pageUrl: string): string {
     '<meta name="twitter:card" content="summary_large_image">',
   ];
   const photo = tree.frames.find((f) => f.photoUrl);
-  // photoUrl 是 Blob 的公开地址（校验过域名和路径，不含用户文字），直接放进去
-  if (photo) lines.push(`<meta property="og:image" content="${photo.photoUrl}">`);
+  // 校验只看 new URL() 解析后的 protocol / host / pathname，query 里的引号和尖括号会原样留在字符串里，照样要转义
+  if (photo) lines.push(`<meta property="og:image" content="${escapeHtmlAttr(photo.photoUrl)}">`);
   return lines.join('\n');
 }
 
