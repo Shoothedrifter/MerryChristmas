@@ -42,4 +42,15 @@ describe('api 函数在 Node ESM loader 下能加载（Vercel 不打包的部署
     const result = spawnSync(process.execPath, ['--input-type=module', '-e', 'const m = await import(process.argv[1]); if (typeof m.default !== "function") process.exit(2);', url], { encoding: 'utf8' });
     expect(result.status, `node 加载 ${file} 失败：\n${result.stderr}`).toBe(0);
   });
+
+  // Vercel 构建时读入口文件里默认导出的参数列表来决定按 Web 的 (request) 还是 Node 的 (req, res) 调：
+  // 入口文件只是 re-export 别处的函数时读不到声明，会被当成 (req, res)——返回的 Response 被丢掉，请求挂到超时。
+  it.each(sources('api'))('%s 在文件里声明了单参数的 export default function', (file) => {
+    const source = ts.createSourceFile(file, readFileSync(path.join(ROOT, file), 'utf8'), ts.ScriptTarget.Latest, true);
+    const isDefaultExport = (s: ts.Statement): s is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(s) && !!s.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) && !!s.modifiers?.some((m) => m.kind === ts.SyntaxKind.DefaultKeyword);
+    const fn = source.statements.find(isDefaultExport);
+    expect(fn, `${file} 没有在文件里声明 export default function`).toBeDefined();
+    expect(fn?.parameters.length, `${file} 的默认导出必须只有 request 一个参数`).toBe(1);
+  });
 });
