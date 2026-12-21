@@ -61,7 +61,7 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
         />
       )}
 
-      {viewerFrame && <PhotoViewer frame={viewerFrame} onClose={() => setViewerFrame(null)} />}
+      {viewerFrame && <PhotoViewer key={viewerFrame.id} frame={viewerFrame} onClose={() => setViewerFrame(null)} />}
 
       <FilmGrain />
     </div>
