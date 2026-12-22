@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, getTree, uploadPhoto } from '../services/treeApi';
 import { loadEditKey, saveEditKey } from '../services/editKeyStore';
-import { compressPhoto } from '../services/photoCompress';
+import { PhotoDecodeError, compressPhoto } from '../services/photoCompress';
 import { applySlots } from '../utils/frameSlots';
 import { generateFrameId } from '../utils/treeData';
+import { planUpload, type UploadReport } from '../utils/photoUpload';
 import { treeEditPath, treePath } from '../utils/treeRoute';
 import type { TreeData } from '../utils/treeData';
 import type { FrameStyle } from '../utils/photoFrameStyle';
@@ -46,12 +47,29 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
   // 上传 / 排序 / 删除都是异步之后才改 frames，闭包里的 auto.tree 会旧：每次渲染同步到 ref，改的时候读 ref
   const treeRef = useRef(auto.tree);
   treeRef.current = auto.tree;
-  const uploadAndAdd = useCallback(
-    async (file: File) => {
-      const blob = await compressPhoto(file); // 解不开 → PhotoDecodeError 抛出去，面板接住提示
-      const frameId = generateFrameId();
-      const photoUrl = await uploadPhoto(id, editKey, frameId, blob);
-      update({ frames: applySlots([...treeRef.current.frames, { id: frameId, slot: 0, photoUrl, message: '' }]) });
+  // 多选上传：先按张数上限 / 类型过滤，再逐张串行（压缩 → 传 Blob → 进树并重排 slot）。解不开的跳过计数，
+  // 网络 / 鉴权这类错误直接抛出去让面板停下提示；抛之前已经进树的那几张靠面板 normalizeDeck 补到 deck 末尾
+  const uploadMany = useCallback(
+    async (files: File[]): Promise<{ added: string[]; report: UploadReport }> => {
+      const plan = planUpload(treeRef.current.frames.length, files);
+      const report: UploadReport = { decodeFailed: 0, skippedType: plan.skippedType, overLimit: plan.overLimit };
+      const added: string[] = [];
+      for (const file of plan.accepted) {
+        try {
+          const blob = await compressPhoto(file);
+          const frameId = generateFrameId();
+          const photoUrl = await uploadPhoto(id, editKey, frameId, blob);
+          update({ frames: applySlots([...treeRef.current.frames, { id: frameId, slot: 0, photoUrl, message: '' }]) });
+          added.push(frameId);
+        } catch (e) {
+          if (e instanceof PhotoDecodeError) {
+            report.decodeFailed += 1;
+            continue;
+          }
+          throw e;
+        }
+      }
+      return { added, report };
     },
     [id, editKey, update],
   );
@@ -87,7 +105,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           onRetry={auto.retry}
           onReload={onReload}
           onPreview={() => setPreviewing(true)}
-          onUploadPhoto={uploadAndAdd}
+          onUploadPhotos={uploadMany}
           onReorder={reorder}
           onRemove={remove}
           onMessage={message}

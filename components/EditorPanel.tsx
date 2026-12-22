@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { SaveStatus } from '../services/autoSave';
-import { PhotoDecodeError } from '../services/photoCompress';
 import { LIMITS, type TreeData } from '../utils/treeData';
 import type { FrameStyle } from '../utils/photoFrameStyle';
 import { normalizeDeck } from '../utils/deckOrder';
+import type { UploadReport } from '../utils/photoUpload';
 import { PhotoDeck } from './PhotoDeck';
 
 export interface EditorPanelProps {
@@ -16,8 +16,8 @@ export interface EditorPanelProps {
   onRetry: () => void;
   onReload: () => void;
   onPreview: () => void;
-  /** 失败抛 PhotoDecodeError 或其他 */
-  onUploadPhoto: (file: File) => Promise<void>;
+  /** 多选上传：逐张串行，解不开的跳过计数；网络 / 鉴权错误抛出（之前成功的已经在树里） */
+  onUploadPhotos: (files: File[]) => Promise<{ added: string[]; report: UploadReport }>;
   onReorder: (index: number, dir: -1 | 1) => void;
   onRemove: (index: number) => void;
   onMessage: (index: number, text: string) => void;
@@ -30,8 +30,17 @@ type FieldName = 'title' | 'to' | 'from';
 
 const PLACEHOLDERS: Record<FieldName, string> = { title: 'Merry Christmas', to: 'Recipient', from: 'Your name' };
 
+/** 一次多选上传的汇总提示，按 skippedType → overLimit → decodeFailed 的顺序，没有的不出现 */
+const summarizeUpload = (report: UploadReport): string[] => {
+  const out: string[] = [];
+  if (report.skippedType > 0) out.push('Some files were skipped because they are not images.');
+  if (report.overLimit > 0) out.push(`Only ${LIMITS.frames} photos can be added.`);
+  if (report.decodeFailed > 0) out.push('An image could not be opened.');
+  return out;
+};
+
 // 编辑面板：标题 / 署名字段 + 照片卡片堆 + 底部按钮。样式在 styles/editor.css（class 名跟原型一致）
-export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl, editUrl, onChange, onRetry, onReload, onPreview, onUploadPhoto, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
+export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl, editUrl, onChange, onRetry, onReload, onPreview, onUploadPhotos, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
   // deck 的视觉顺序和前卡：纯 UI 状态，每次渲染从 tree.frames 规范化（删掉的剔掉、新加的排末尾）
   const [deckOrder, setDeckOrder] = useState<string[]>(() => tree.frames.map((f) => f.id));
   const [activeId, setActiveId] = useState<string | null>(() => deckOrder[0] ?? null);
@@ -56,17 +65,27 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
     setFocusAddWhenEmpty(false);
   }, [focusAddWhenEmpty, tree.frames.length]);
 
-  // 照片上传：进行中禁用按钮，失败给一句提示（解不开的文件和别的错误分开说）
+  // 照片上传：进行中禁用按钮，结束按汇总给提示（非图片 / 超上限 / 解不开各一句，一起出现用空格连；抛错只报那一句）
   const inputRef = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [photoError, setPhotoError] = useState<string | null>(null);
-  const add = async (file: File) => {
+  const add = async (files: File[]) => {
+    if (!files.length || busy) return;
     setBusy(true);
     setPhotoError(null);
     try {
-      await onUploadPhoto(file);
-    } catch (e) {
-      setPhotoError(e instanceof PhotoDecodeError ? 'Please try a JPG or PNG' : "Couldn't upload — try again");
+      const { added, report } = await onUploadPhotos(files);
+      if (added.length) {
+        // 新照片排到 deck 最前（后传的在前），前卡是最后一张，折叠态直接看到它
+        const fresh = new Set(added);
+        setDeckOrder((order) => [...added].reverse().concat(order.filter((x) => !fresh.has(x))));
+        setActiveId(added[added.length - 1]);
+        setExpanded(false);
+      }
+      const messages = summarizeUpload(report);
+      setPhotoError(messages.length ? messages.join(' ') : null);
+    } catch {
+      setPhotoError("Couldn't upload — try again");
     } finally {
       setBusy(false);
     }
@@ -74,6 +93,10 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
   const openPicker = () => inputRef.current?.click();
   const full = tree.frames.length >= LIMITS.frames;
   const photoCount = tree.frames.length;
+
+  // 拖放：dragover 加 class（CSS 给 .empty-album / .photo-deck 画虚线框），dragleave 只有离开整块区域才去掉
+  const albumRef = useRef<HTMLElement>(null);
+  const [dragging, setDragging] = useState(false);
 
   const field = (name: FieldName, label: string, max: number) => (
     <div className={`field${tree[name] ? ' has-value' : ''}`}>
@@ -121,7 +144,26 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
           {field('from', 'From', LIMITS.from)}
         </div>
 
-        <section className="section album-section" data-album aria-labelledby="photosHeading">
+        <section
+          ref={albumRef}
+          className={`section album-section${dragging ? ' dragover' : ''}`}
+          data-album
+          aria-labelledby="photosHeading"
+          onDragOver={(e) => {
+            e.preventDefault(); // 不阻止的话浏览器会打开拖进来的文件
+            setDragging(true);
+          }}
+          onDragLeave={(e) => {
+            // 在区块内部从一个子元素移到另一个也会触发 dragleave，relatedTarget 还在区内就不算离开
+            const to = e.relatedTarget;
+            if (!(to instanceof Node) || !albumRef.current?.contains(to)) setDragging(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            void add(Array.from(e.dataTransfer.files));
+          }}
+        >
           <div className="section-heading album-heading">
             <div className="heading-left">
               <h3 id="photosHeading">Photos</h3>
@@ -138,12 +180,13 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
             ref={inputRef}
             data-photo-input
             type="file"
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/*"
+            multiple
             className="visually-hidden"
             onChange={(e) => {
-              const file = e.target.files?.[0];
+              const files = Array.from(e.target.files ?? []);
               e.target.value = '';
-              if (file) void add(file);
+              void add(files);
             }}
           />
           {photoCount === 0 ? (
