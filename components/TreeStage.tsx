@@ -4,18 +4,24 @@ import { SceneBoundary } from './SceneBoundary';
 import { HandTracker } from './HandTracker';
 import { FilmGrain } from './FilmGrain';
 import { TreeTitle } from './TreeTitle';
+import { EditorGreeting } from './EditorGreeting';
 import { ViewerHint } from './ViewerHint';
 import { PhotoViewer } from './PhotoViewer';
 import { SharedState } from '../types';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 
+export type TreeStageVariant = 'viewer' | 'editor';
+
 export interface TreeStageProps {
   tree: TreeData;
   sharedState: React.MutableRefObject<SharedState>;
+  /** viewer = 看树页（默认）：标题用 TreeTitle、有 Create your own、手势窗固定在视口右下；editor = 编辑页：标题用 EditorGreeting、没 Create your own、预加载相框 PNG、手势窗在舞台内左下 */
+  variant?: TreeStageVariant;
 }
 
-// 树数据到手后的 3D 舞台：Scene、标题、观看提示、右下角按钮和手势开关。观看和编辑共用（Task 16 按有无 editKey 分叉）
-export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
+// 树数据到手后的 3D 舞台：Scene、标题、观看提示、右下角按钮和手势开关。观看和编辑共用，按 variant 分叉
+export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant = 'viewer' }) => {
+  const editor = variant === 'editor';
   // 标题等开场粒子聚合得差不多了再淡入
   const [titleVisible, setTitleVisible] = useState(false);
   useEffect(() => {
@@ -29,21 +35,24 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
 
   const linkClass = 'pointer-events-auto text-yellow-500/80 hover:text-yellow-200 underline underline-offset-4';
   return (
-    <div className="relative w-full h-screen bg-black">
+    // 编辑页高度由 .stage 给（h-full），看树页自己撑满视口（h-screen）
+    <div className={`relative w-full ${editor ? 'h-full' : 'h-screen'} bg-black`}>
       <div className="absolute inset-0 z-0">
         <SceneBoundary>
-          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} />
+          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} preloadFrameStyles={editor} />
         </SceneBoundary>
       </div>
 
-      <TreeTitle tree={tree} visible={titleVisible} />
+      {editor ? <EditorGreeting tree={tree} visible={titleVisible} /> : <TreeTitle tree={tree} visible={titleVisible} />}
       <ViewerHint />
 
-      {/* 右下角：做一棵自己的树 + 手势开关（不默认开摄像头，看树的人要先点一下） */}
+      {/* 右下角：做一棵自己的树（编辑页不要）+ 手势开关（不默认开摄像头，看树的人要先点一下） */}
       <div className="absolute bottom-6 right-6 z-10 flex flex-col items-end gap-2 font-serif text-xs uppercase tracking-widest">
-        <button onClick={() => window.location.assign('/create')} className={linkClass}>
-          Create your own
-        </button>
+        {!editor && (
+          <button onClick={() => window.location.assign('/create')} className={linkClass}>
+            Create your own
+          </button>
+        )}
         {gesture === 'off' && (
           <button onClick={() => setGesture('loading')} className={linkClass}>
             Enable hand gesture
@@ -58,6 +67,7 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState }) => {
           onReady={() => setGesture('active')}
           onError={() => setGesture('error')}
           sharedState={sharedState}
+          variant={variant}
         />
       )}
 

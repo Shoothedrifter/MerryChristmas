@@ -27,6 +27,8 @@ interface SceneProps {
   tree?: TreeData;
   /** 点到某个相框时的回调；首页没有相框，不传 */
   onSelectFrame?: (frame: PhotoFrame) => void;
+  /** 编辑页传 true：进页面就把三款相框 PNG 都加载好，第一张照片上传后立刻能套上相框 */
+  preloadFrameStyles?: boolean;
 }
 
 // 没有树时的 frames：必须是模块级常量，理由同 Ornaments 的 NO_AVOID（默认值写 [] 每次渲染都是新引用）
@@ -72,7 +74,7 @@ const Floor: React.FC = () => {
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame }) => {
+export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false }) => {
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
@@ -110,7 +112,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame }
       <group position={[0, -2, 0]}>
         <TreePoints sharedState={sharedState} />
         <Ornaments sharedState={sharedState} random={random} avoid={avoid} />
-        <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} />
+        <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
         <SpiralLights sharedState={sharedState} />
       </group>
       {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移 */}

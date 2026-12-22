@@ -7,9 +7,16 @@ interface HandTrackerProps {
   onError: (msg: string) => void;
   sharedState: React.MutableRefObject<SharedState>;
   isActive: boolean;
+  /** editor：小窗贴在舞台容器内左下角（编辑页右下角被面板占着）；viewer（默认）：固定在视口右下角 */
+  variant?: 'viewer' | 'editor';
 }
 
-export const HandTracker: React.FC<HandTrackerProps> = ({ onReady, onError, sharedState, isActive }) => {
+export const HandTracker: React.FC<HandTrackerProps> = ({ onReady, onError, sharedState, isActive, variant = 'viewer' }) => {
+  const videoClass =
+    variant === 'editor'
+      ? 'absolute bottom-4 left-4 w-32 h-24 object-cover opacity-50 rounded-lg border border-yellow-500 z-30 pointer-events-none transform scale-x-[-1]'
+      : 'fixed bottom-4 right-4 w-32 h-24 object-cover opacity-50 rounded-lg border border-yellow-500 z-50 pointer-events-none transform scale-x-[-1]';
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const visionServiceRef = useRef<VisionService | null>(null);
 
@@ -61,7 +68,7 @@ export const HandTracker: React.FC<HandTrackerProps> = ({ onReady, onError, shar
   return (
     <video
       ref={videoRef}
-      className="fixed bottom-4 right-4 w-32 h-24 object-cover opacity-50 rounded-lg border border-yellow-500 z-50 pointer-events-none transform scale-x-[-1]"
+      className={videoClass}
       style={{ display: isActive ? 'block' : 'none' }}
       playsInline
       muted

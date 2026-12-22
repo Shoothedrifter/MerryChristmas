@@ -2,7 +2,7 @@ import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { useFrame, useLoader, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { SharedState } from '../types';
-import type { PhotoFrame } from '../utils/treeData';
+import { FRAME_STYLES, type PhotoFrame } from '../utils/treeData';
 import type { FrameSlot } from '../utils/frameSlots';
 import { hangerRotation, scatterPose } from '../utils/ornaments';
 import { framePngUrl, framePlaneSize, resolveFrameStyle, type FrameStyle } from '../utils/photoFrameStyle';
@@ -15,6 +15,8 @@ export interface PhotoFramesProps {
   sharedState: React.MutableRefObject<SharedState>;
   /** 点到某个相框 */
   onSelect?: (frame: PhotoFrame) => void;
+  /** 编辑页传 true：没照片时也挂载，把三款相框 PNG 先加载进 useLoader 缓存 */
+  preload?: boolean;
 }
 
 // 单张照片加载失败（URL 失效、格式不支持）只让它自己消失，不拖垮整个 Canvas 的 SceneBoundary。
@@ -71,9 +73,15 @@ const FRAME_BACK_OFFSET = 0.01;
 
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 
+// 只为把三款相框 PNG 塞进 useLoader 缓存：挂在 Suspense 里，加载完之前什么都不画
+const FramePngPreloader: React.FC = () => {
+  useLoader(THREE.ImageLoader, FRAME_STYLES.map(framePngUrl));
+  return null;
+};
+
 // 树上的相框：圣诞相框 PNG 盖在照片上的合成贴图，位置 / 朝向由 slot 决定，跟着粒子云一起散开。
 // 用 meshBasicMaterial 不吃灯光，也不会被 SelectiveBloom 提亮
-export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedState, onSelect }) => {
+export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedState, onSelect, preload = false }) => {
   const gl = useThree((s) => s.gl);
   const groups = useRef(new Map<string, THREE.Group>());
   // 写位姿用的临时对象，避免每帧分配
@@ -100,9 +108,16 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
     }
   });
 
-  if (!frames.length) return null;
+  if (!frames.length && !preload) return null;
   // hover / click 的 handler 挂在相框 group 上：R3F 的事件沿 three 对象树冒泡，合成贴图的 mesh 命中就会触发
   return (
+    <>
+      {preload && (
+        <Suspense fallback={null}>
+          <FramePngPreloader />
+        </Suspense>
+      )}
+      {frames.length > 0 && (
     <group name="photo-frames">
       {frames.map((f) => {
         const slot = slots[f.slot];
@@ -138,6 +153,8 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
           </group>
         );
       })}
-    </group>
+      </group>
+      )}
+    </>
   );
 };

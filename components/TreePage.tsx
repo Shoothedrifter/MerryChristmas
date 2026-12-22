@@ -10,6 +10,7 @@ import { SharedState } from '../types';
 import { TreeStage } from './TreeStage';
 import { EditorPanel } from './EditorPanel';
 import { useAutoSave } from './useAutoSave';
+import '../styles/editor.css';
 
 export interface TreePageProps {
   id: string;
@@ -65,9 +66,17 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
       .then((r) => auto.replace(r.tree, r.etag))
       .catch(() => {});
   };
+  // 编辑页骨架：.editor-root（整页滚动容器）> .layout（两列 grid）> .stage > TreeStage variant="editor"
   return (
-    <>
-      <TreeStage tree={auto.tree} sharedState={sharedState} />
+    <div className={`editor-root${previewing ? ' preview-mode' : ''}`}>
+      <main className="layout">
+        <section className="stage" aria-label="Christmas tree preview">
+          <div className="absolute inset-0">
+            <TreeStage tree={auto.tree} sharedState={sharedState} variant="editor" />
+          </div>
+        </section>
+      </main>
+      {/* 旧面板还是 fixed 定位，先放在 .layout 外；Task 5 重写后挪进 grid 第二列 */}
       {!previewing && (
         <EditorPanel
           tree={auto.tree}
@@ -92,7 +101,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           Back to editing
         </button>
       )}
-    </>
+    </div>
   );
 };
 
