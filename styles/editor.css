@@ -586,7 +586,8 @@
   border-radius: 6px;
   background: #ffffff50;
 }
-/* 用高度驱动尺寸：拍立得 4/3、播放器 2/3 都不变形（aspect-ratio 由 FramedPhotoDom 的 inline style 给） */
+/* 用高度驱动尺寸：拍立得 4/3、播放器 2/3 都不变形（aspect-ratio / --ar 由 FramedPhotoDom 的 inline style 给）。
+   展开卡的 surface 是 shrink-to-fit，宽度会跟着相框走，这里不会压扁；灯箱的 surface 宽度固定，见 .memory-card */
 .deck-framed-photo {
   position: relative;
   flex: none;
@@ -1031,6 +1032,14 @@
 }
 .memory-card .deck-frame-surface {
   --frame-height: clamp(165px, 36svh, 290px);
+  /* 灯箱里 surface 宽度固定：手机 390 下内容区只有 296，290 高的拍立得要 387 宽，max-width 钳了宽度但 height 不跟 → 压扁。
+     当 container 让相框能用 100cqw 拿到这里的宽度，按比例收高 */
+  container-type: inline-size;
+  /* 相框按比例收矮后 surface 跟着收，不留一截空白 */
+  height: auto;
+}
+.memory-card .deck-framed-photo {
+  height: min(var(--frame-height), calc(100cqw / var(--ar)));
 }
 .memory-note {
   margin: 16px 7px 5px;

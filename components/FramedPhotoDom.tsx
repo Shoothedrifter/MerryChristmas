@@ -14,7 +14,12 @@ export interface FramedPhotoDomProps {
 export const FramedPhotoDom: React.FC<FramedPhotoDomProps> = ({ photoUrl, style, className, alt = '' }) => {
   const spec = FRAME_SPECS[style];
   return (
-    <div data-frame={style} className={`relative ${className ?? ''}`} style={{ aspectRatio: `${spec.width} / ${spec.height}` }}>
+    <div
+      data-frame={style}
+      className={`relative ${className ?? ''}`}
+      // --ar 给编辑页 CSS 算"窄容器下按比例能有多高"（height: min(固定高, 容器宽 / --ar)），aspect-ratio 本身不能直接除
+      style={{ aspectRatio: `${spec.width} / ${spec.height}`, '--ar': String(spec.width / spec.height) } as React.CSSProperties}
+    >
       <img src={photoUrl} alt={alt} className="absolute object-cover" style={photoWindowCss(style)} />
       <img src={framePngUrl(style)} alt="" className="absolute inset-0 h-full w-full pointer-events-none" />
     </div>

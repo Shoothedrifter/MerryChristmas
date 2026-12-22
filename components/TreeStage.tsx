@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Scene } from './Scene';
 import { SceneBoundary } from './SceneBoundary';
 import { HandTracker } from './HandTracker';
@@ -71,7 +72,8 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
         />
       )}
 
-      {viewerFrame && <PhotoViewer key={viewerFrame.id} frame={viewerFrame} onClose={() => setViewerFrame(null)} />}
+      {/* 灯箱挂到 body：编辑页的 .stage 是 isolation:isolate，留在这里 z-50 也只能盖住舞台，面板和预览按钮会浮在它上面 */}
+      {viewerFrame && createPortal(<PhotoViewer key={viewerFrame.id} frame={viewerFrame} onClose={() => setViewerFrame(null)} />, document.body)}
 
       <FilmGrain />
     </div>
