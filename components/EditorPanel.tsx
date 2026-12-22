@@ -5,6 +5,7 @@ import type { FrameStyle } from '../utils/photoFrameStyle';
 import { normalizeDeck } from '../utils/deckOrder';
 import type { UploadReport } from '../utils/photoUpload';
 import { PhotoDeck } from './PhotoDeck';
+import { ShareDialog } from './ShareDialog';
 
 export interface EditorPanelProps {
   tree: TreeData;
@@ -98,6 +99,9 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
   const albumRef = useRef<HTMLElement>(null);
   const [dragging, setDragging] = useState(false);
 
+  // 分享对话框的开关；预览模式右上角的 Share 打开的是同一个
+  const [shareOpen, setShareOpen] = useState(false);
+
   const field = (name: FieldName, label: string, max: number) => (
     <div className={`field${tree[name] ? ' has-value' : ''}`}>
       <div className="field-head">
@@ -111,116 +115,123 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
   );
 
   return (
-    <aside className="panel" data-editor-panel hidden={hidden}>
-      <div className="panel-scroll">
-        <header className="panel-header">
-          <h2>Your tree</h2>
-          {/* 保存状态：Saving… / Saved / Couldn't save + Retry / 另一个窗口编辑过 + Reload */}
-          <div className="save-status" data-save-status={status}>
-            {(status === 'pending' || status === 'saving') && 'Saving…'}
-            {status === 'saved' && 'Saved'}
-            {status === 'error' && (
-              <>
-                Couldn't save{' '}
-                <button type="button" onClick={onRetry}>
-                  Retry
-                </button>
-              </>
-            )}
-            {status === 'conflict' && (
-              <>
-                This tree was edited in another window{' '}
-                <button type="button" onClick={onReload}>
-                  Reload
-                </button>
-              </>
-            )}
-          </div>
-        </header>
+    <>
+      <aside className="panel" data-editor-panel hidden={hidden}>
+        <div className="panel-scroll">
+          <header className="panel-header">
+            <h2>Your tree</h2>
+            {/* 保存状态：Saving… / Saved / Couldn't save + Retry / 另一个窗口编辑过 + Reload */}
+            <div className="save-status" data-save-status={status}>
+              {(status === 'pending' || status === 'saving') && 'Saving…'}
+              {status === 'saved' && 'Saved'}
+              {status === 'error' && (
+                <>
+                  Couldn't save{' '}
+                  <button type="button" onClick={onRetry}>
+                    Retry
+                  </button>
+                </>
+              )}
+              {status === 'conflict' && (
+                <>
+                  This tree was edited in another window{' '}
+                  <button type="button" onClick={onReload}>
+                    Reload
+                  </button>
+                </>
+              )}
+            </div>
+          </header>
 
-        {field('title', 'Title', LIMITS.title)}
-        <div className="two-fields">
-          {field('to', 'To', LIMITS.to)}
-          {field('from', 'From', LIMITS.from)}
+          {field('title', 'Title', LIMITS.title)}
+          <div className="two-fields">
+            {field('to', 'To', LIMITS.to)}
+            {field('from', 'From', LIMITS.from)}
+          </div>
+
+          <section
+            ref={albumRef}
+            className={`section album-section${dragging ? ' dragover' : ''}`}
+            data-album
+            aria-labelledby="photosHeading"
+            onDragOver={(e) => {
+              e.preventDefault(); // 不阻止的话浏览器会打开拖进来的文件
+              setDragging(true);
+            }}
+            onDragLeave={(e) => {
+              // 在区块内部从一个子元素移到另一个也会触发 dragleave，relatedTarget 还在区内就不算离开
+              const to = e.relatedTarget;
+              if (!(to instanceof Node) || !albumRef.current?.contains(to)) setDragging(false);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragging(false);
+              void add(Array.from(e.dataTransfer.files));
+            }}
+          >
+            <div className="section-heading album-heading">
+              <div className="heading-left">
+                <h3 id="photosHeading">Photos</h3>
+                <span id="photoCount" aria-live="polite">
+                  {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
+                </span>
+              </div>
+              <button ref={addRef} type="button" className="add-pill" data-add-photo onClick={openPicker} disabled={busy || full}>
+                {busy ? 'Uploading…' : '+ Add photos'}
+              </button>
+            </div>
+            {/* 选完同一个文件也要能触发 onChange：value 清空 */}
+            <input
+              ref={inputRef}
+              data-photo-input
+              type="file"
+              accept="image/*"
+              multiple
+              className="visually-hidden"
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = '';
+                void add(files);
+              }}
+            />
+            {photoCount === 0 ? (
+              <button type="button" className="empty-album" data-empty-album onClick={openPicker}>
+                <div>
+                  <strong>Add your first photo</strong>
+                  <small>Choose or drop images here</small>
+                </div>
+              </button>
+            ) : (
+              <PhotoDeck
+                frames={tree.frames}
+                state={deck}
+                expanded={expanded}
+                onPromote={promote}
+                onCollapse={() => setExpanded(false)}
+                onMessage={onMessage}
+                onFrameStyle={onFrameStyle}
+                onReorder={onReorder}
+                onRemove={remove}
+              />
+            )}
+            {full && <p className="hint">{LIMITS.frames} photos max</p>}
+            <p className="upload-error" data-upload-error role="status">
+              {photoError ?? ''}
+            </p>
+          </section>
         </div>
 
-        <section
-          ref={albumRef}
-          className={`section album-section${dragging ? ' dragover' : ''}`}
-          data-album
-          aria-labelledby="photosHeading"
-          onDragOver={(e) => {
-            e.preventDefault(); // 不阻止的话浏览器会打开拖进来的文件
-            setDragging(true);
-          }}
-          onDragLeave={(e) => {
-            // 在区块内部从一个子元素移到另一个也会触发 dragleave，relatedTarget 还在区内就不算离开
-            const to = e.relatedTarget;
-            if (!(to instanceof Node) || !albumRef.current?.contains(to)) setDragging(false);
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            void add(Array.from(e.dataTransfer.files));
-          }}
-        >
-          <div className="section-heading album-heading">
-            <div className="heading-left">
-              <h3 id="photosHeading">Photos</h3>
-              <span id="photoCount" aria-live="polite">
-                {photoCount} {photoCount === 1 ? 'photo' : 'photos'}
-              </span>
-            </div>
-            <button ref={addRef} type="button" className="add-pill" data-add-photo onClick={openPicker} disabled={busy || full}>
-              {busy ? 'Uploading…' : '+ Add photos'}
-            </button>
-          </div>
-          {/* 选完同一个文件也要能触发 onChange：value 清空 */}
-          <input
-            ref={inputRef}
-            data-photo-input
-            type="file"
-            accept="image/*"
-            multiple
-            className="visually-hidden"
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? []);
-              e.target.value = '';
-              void add(files);
-            }}
-          />
-          {photoCount === 0 ? (
-            <button type="button" className="empty-album" data-empty-album onClick={openPicker}>
-              <div>
-                <strong>Add your first photo</strong>
-                <small>Choose or drop images here</small>
-              </div>
-            </button>
-          ) : (
-            <PhotoDeck
-              frames={tree.frames}
-              state={deck}
-              expanded={expanded}
-              onPromote={promote}
-              onCollapse={() => setExpanded(false)}
-              onMessage={onMessage}
-              onFrameStyle={onFrameStyle}
-              onReorder={onReorder}
-              onRemove={remove}
-            />
-          )}
-          {full && <p className="hint">{LIMITS.frames} photos max</p>}
-          <p className="upload-error" data-upload-error role="status">
-            {photoError ?? ''}
-          </p>
-        </section>
-      </div>
-
-      <footer className="panel-footer">
-        <button type="button" className="preview-button" data-preview onClick={onPreview}>
-          Preview tree
-        </button>
-      </footer>
-    </aside>
+        <footer className="panel-footer">
+          <button type="button" className="footer-share" data-share-open onClick={() => setShareOpen(true)}>
+            Share
+          </button>
+          <button type="button" className="preview-button" data-preview onClick={onPreview}>
+            Preview tree
+          </button>
+        </footer>
+      </aside>
+      {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share 也要能打开它 */}
+      <ShareDialog viewUrl={viewUrl} editUrl={editUrl} open={shareOpen} onClose={() => setShareOpen(false)} />
+    </>
   );
 };
