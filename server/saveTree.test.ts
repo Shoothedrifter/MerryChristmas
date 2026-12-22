@@ -104,6 +104,19 @@ describe('PUT /api/trees/:id', () => {
     expect(fake.map.get(tree.id)!.tree.editKeyHash).toBe(before.editKeyHash);
     expect(fake.map.get(tree.id)!.tree.createdAt).toBe(before.createdAt);
   });
+  it('frames 里的 frame 字段存进去、GET 回来还在；不带 frame 的 body 存进去也不带', async () => {
+    const { tree, editKey } = await created();
+    const url = (f: string) => `https://s.public.blob.vercel-storage.com/photos/${tree.id}/${f}.jpg`;
+    const fr = (id: string, slot: number, photoUrl: string, frame?: 'music_player') => ({ id, slot, photoUrl, message: '', ...(frame ? { frame } : {}) });
+    const r1 = await save({ ...tree, frames: [fr('frameA01', 0, url('frameA01'), 'music_player')] }, editKey);
+    expect(r1.status).toBe(200);
+    const t1 = (await r1.json()) as { tree: TreeData; etag: string };
+    expect(t1.tree.frames[0].frame).toBe('music_player');
+    expect(fake.map.get(tree.id)!.tree.frames[0].frame).toBe('music_player');
+    const r2 = await save({ ...t1.tree, frames: [fr('frameA01', 0, url('frameA01'))] }, editKey, t1.etag);
+    expect(r2.status).toBe(200);
+    expect('frame' in (await r2.json()).tree.frames[0]).toBe(false);
+  });
   it('不再被引用的旧照片收到 del，仍在的没有；del 失败不影响保存', async () => {
     const { tree, editKey } = await created();
     const url = (f: string) => `https://s.public.blob.vercel-storage.com/photos/${tree.id}/${f}.jpg`;

@@ -4,6 +4,13 @@
 // 各字段的上限（spec §7.14），前后端都从这里取
 export const LIMITS = { title: 60, to: 40, from: 40, message: 600, frames: 12 } as const;
 
+// 相框风格三款，顺序和编辑页下拉一致（Red Polaroid / Green Polaroid / Music Player）
+export const FRAME_STYLES = ['christmas_polaroid', 'christmas_polaroid_green', 'music_player'] as const;
+export type FrameStyle = (typeof FRAME_STYLES)[number];
+export function isFrameStyle(v: unknown): v is FrameStyle {
+  return (FRAME_STYLES as readonly string[]).includes(v as string);
+}
+
 // 树 id：randomBytes(9) 的 base64url，正好 12 字符
 export const TREE_ID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
 // 相框 id：随机 6 字节的 base64url，正好 8 字符
@@ -16,6 +23,8 @@ export interface PhotoFrame {
   slot: number;
   photoUrl: string;
   message: string;
+  /** 用户手选的相框风格；没有就按照片方向和 slot 自动（pickFrameStyle） */
+  frame?: FrameStyle;
 }
 
 export interface TreeData {
@@ -87,8 +96,10 @@ export function validateTreeData(input: unknown): TreeData | null {
     if (!isNonEmptyString(raw.photoUrl) || !isPhotoUrlOf(input.id, raw.id, raw.photoUrl)) return null;
     const message = text(raw.message, LIMITS.message);
     if (message === null) return null;
+    // frame 是纯展示字段：非法值只丢这一个字段（回退自动），不让整棵树作废
+    const style = isFrameStyle(raw.frame) ? raw.frame : undefined;
     usedSlots.add(raw.slot);
-    frames.push({ id: raw.id, slot: raw.slot, photoUrl: raw.photoUrl, message });
+    frames.push({ id: raw.id, slot: raw.slot, photoUrl: raw.photoUrl, message, ...(style ? { frame: style } : {}) });
   }
 
   return {

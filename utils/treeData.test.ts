@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRAME_ID_PATTERN, TREE_ID_PATTERN, generateFrameId, isPhotoUrlOf, toPublicTree, validateTreeData, type StoredTree } from './treeData';
+import { FRAME_ID_PATTERN, FRAME_STYLES, TREE_ID_PATTERN, generateFrameId, isFrameStyle, isPhotoUrlOf, toPublicTree, validateTreeData, type StoredTree } from './treeData';
 
 const ID = 'AbCdEfGhIjKl';
 const photo = (treeId: string, frameId: string) => `https://store123.public.blob.vercel-storage.com/photos/${treeId}/${frameId}.jpg`;
@@ -81,5 +81,33 @@ describe('isPhotoUrlOf / generateFrameId / toPublicTree', () => {
     const pub = toPublicTree(stored);
     expect(pub).toEqual({ ...valid(), title: 'Our tree' });
     expect('editKeyHash' in pub).toBe(false);
+  });
+});
+
+describe('validateTreeData 的 frame 字段', () => {
+  const base = () => validateTreeData(valid())!.frames[0];
+  const withFrame = (frame: unknown) => validateTreeData({ ...valid(), frames: [{ ...valid().frames[0], frame }] });
+  it('frame 是三款之一 → 原样保留', () => {
+    expect(withFrame('music_player')?.frames[0]).toEqual({ ...base(), frame: 'music_player' });
+  });
+  it('frame 缺失 → 输出不带 frame 字段（老数据的形状不变）', () => {
+    expect(base()).toEqual({ id: 'frame001', slot: 5, photoUrl: photo(ID, 'frame001'), message: 'hi' });
+    expect('frame' in base()).toBe(false);
+  });
+  it('frame 不是三款之一 → 丢弃该字段，树照样合法', () => {
+    for (const bad of ['gold', '', 7, null, {}, true]) {
+      const out = withFrame(bad);
+      expect(out, String(bad)).not.toBeNull();
+      expect('frame' in out!.frames[0]).toBe(false);
+    }
+  });
+});
+
+describe('FRAME_STYLES / isFrameStyle', () => {
+  it('三款，顺序和原型下拉一致；每个都认，别的不认', () => {
+    expect(FRAME_STYLES).toEqual(['christmas_polaroid', 'christmas_polaroid_green', 'music_player']);
+    for (const s of FRAME_STYLES) expect(isFrameStyle(s)).toBe(true);
+    expect(isFrameStyle('gold')).toBe(false);
+    expect(isFrameStyle(undefined)).toBe(false);
   });
 });

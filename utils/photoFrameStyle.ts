@@ -1,7 +1,16 @@
 // 记忆照片的相框：三款带透明通道的 PNG 叠在照片上（设计稿在 docs/christmas_photo_frames_complete，几何抄自它的 frame_manifest.json）。
 // 树上的 3D 相框和点开的 DOM 灯箱共用这一份几何和选风格的规则，两边看到的才是同一个相框。
 
-export type FrameStyle = 'music_player' | 'christmas_polaroid' | 'christmas_polaroid_green';
+import type { FrameStyle } from './treeData';
+// FrameStyle 搬去了 treeData（数据模型的字段类型），这里 re-export 保持现有 import 路径不破
+export type { FrameStyle } from './treeData';
+
+/** 下拉里的显示名 */
+export const FRAME_STYLE_NAMES: Record<FrameStyle, string> = {
+  christmas_polaroid: 'Red Polaroid',
+  christmas_polaroid_green: 'Green Polaroid',
+  music_player: 'Music Player',
+};
 
 export interface FrameSpec {
   /** public/frames 下的文件名 */
@@ -46,6 +55,11 @@ export function framePngUrl(style: FrameStyle): string {
 export function pickFrameStyle(photoWidth: number, photoHeight: number, slot: number): FrameStyle {
   if (photoHeight > photoWidth) return 'music_player';
   return slot % 2 === 0 ? 'christmas_polaroid' : 'christmas_polaroid_green';
+}
+
+/** 有效风格：用户手选的优先，没选就按照片方向和 slot 自动 */
+export function resolveFrameStyle(explicit: FrameStyle | undefined, photoWidth: number, photoHeight: number, slot: number): FrameStyle {
+  return explicit ?? pickFrameStyle(photoWidth, photoHeight, slot);
 }
 
 /** cover 裁切：从照片正中裁一块和开窗同比例、铺满开窗的矩形，返回源图坐标。不会拉伸 */

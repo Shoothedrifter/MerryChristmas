@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
   FRAME_SPECS,
+  FRAME_STYLE_NAMES,
   coverCrop,
   framePlaneSize,
   photoWindowCss,
   pickFrameStyle,
+  resolveFrameStyle,
   type FrameStyle,
 } from './photoFrameStyle';
 
@@ -47,6 +49,21 @@ describe('pickFrameStyle', () => {
   it('方图按横图处理（给拍立得）', () => {
     expect(pickFrameStyle(1024, 1024, 0)).toBe('christmas_polaroid');
     expect(pickFrameStyle(1024, 1024, 1)).toBe('christmas_polaroid_green');
+  });
+});
+
+describe('resolveFrameStyle / FRAME_STYLE_NAMES', () => {
+  it('手选的优先，和照片方向 / slot 无关', () => {
+    expect(resolveFrameStyle('music_player', 1200, 900, 0)).toBe('music_player');
+    expect(resolveFrameStyle('christmas_polaroid_green', 900, 1200, 4)).toBe('christmas_polaroid_green');
+  });
+  it('没手选就回退 pickFrameStyle：竖图播放器，横图按 slot 奇偶', () => {
+    expect(resolveFrameStyle(undefined, 900, 1200, 0)).toBe('music_player');
+    expect(resolveFrameStyle(undefined, 1200, 900, 4)).toBe('christmas_polaroid');
+    expect(resolveFrameStyle(undefined, 1200, 900, 5)).toBe('christmas_polaroid_green');
+  });
+  it('每款都有显示名，和原型一致', () => {
+    expect(FRAME_STYLE_NAMES).toEqual({ christmas_polaroid: 'Red Polaroid', christmas_polaroid_green: 'Green Polaroid', music_player: 'Music Player' });
   });
 });
 
