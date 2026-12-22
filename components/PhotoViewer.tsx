@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import type { PhotoFrame } from '../utils/treeData';
-import { FRAME_SPECS, framePngUrl, photoWindowCss, pickFrameStyle } from '../utils/photoFrameStyle';
+import { FRAME_SPECS, resolveFrameStyle } from '../utils/photoFrameStyle';
+import { FramedPhotoDom } from './FramedPhotoDom';
 
 export interface PhotoViewerProps {
   frame: PhotoFrame;
@@ -10,7 +11,7 @@ export interface PhotoViewerProps {
 // 点相框后弹出的照片和祝福：照片套着和树上一致的圣诞相框放大，相框 PNG 盖在照片上。
 // 点黑底、✕ 或按 Escape 关闭；点相框本身不关
 export const PhotoViewer: React.FC<PhotoViewerProps> = ({ frame, onClose }) => {
-  // 照片的横竖要等加载完才知道，才能定相框风格——和树上用的是同一条规则（pickFrameStyle）
+  // 照片手选了相框风格就直接用；没选的要等照片加载完知道横竖，才能按 pickFrameStyle 定——和树上同一条规则
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -20,7 +21,8 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({ frame, onClose }) => {
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  const style = size && pickFrameStyle(size.w, size.h, frame.slot);
+  const explicit = frame.frame;
+  const style = explicit ?? (size ? resolveFrameStyle(undefined, size.w, size.h, frame.slot) : undefined);
   const spec = style && FRAME_SPECS[style];
 
   return (
@@ -47,8 +49,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({ frame, onClose }) => {
               height: `min(70vh, ${((85 * spec.height) / spec.width).toFixed(2)}vw)`,
             }}
           >
-            <img src={frame.photoUrl} alt="" className="absolute object-cover" style={photoWindowCss(style)} />
-            <img src={framePngUrl(style)} alt="" className="absolute inset-0 h-full w-full pointer-events-none" />
+            <FramedPhotoDom photoUrl={frame.photoUrl} style={style} className="absolute inset-0" />
             <button
               aria-label="Close"
               className="absolute -top-10 right-0 w-10 h-10 rounded-full bg-black/60 text-2xl leading-none text-gray-300 hover:text-white"

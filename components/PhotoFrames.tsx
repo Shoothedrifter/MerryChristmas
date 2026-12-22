@@ -5,7 +5,7 @@ import { SharedState } from '../types';
 import type { PhotoFrame } from '../utils/treeData';
 import type { FrameSlot } from '../utils/frameSlots';
 import { hangerRotation, scatterPose } from '../utils/ornaments';
-import { framePngUrl, framePlaneSize, pickFrameStyle, type FrameStyle } from '../utils/photoFrameStyle';
+import { framePngUrl, framePlaneSize, resolveFrameStyle, type FrameStyle } from '../utils/photoFrameStyle';
 import { composePhotoFrame } from '../services/composePhotoFrame';
 
 export interface PhotoFramesProps {
@@ -29,11 +29,11 @@ class FrameBoundary extends React.Component<React.PropsWithChildren, { failed: b
   }
 }
 
-// 第一层：照片加载完才知道横竖，才能定用哪款相框（竖图给播放器，横图给拍立得）。
+// 第一层：照片加载完才知道横竖；用户手选了相框风格就用手选的，没选才按照片方向和 slot 自动。
 // 用 ImageLoader 而不是 useTexture：这里只要 HTMLImageElement 去合成，不需要单独给照片传一张 GPU 纹理
-const FramedPhoto: React.FC<{ url: string; slot: number }> = ({ url, slot }) => {
-  const photo = useLoader(THREE.ImageLoader, url);
-  const style = pickFrameStyle(photo.naturalWidth, photo.naturalHeight, slot);
+const FramedPhoto: React.FC<{ frame: PhotoFrame }> = ({ frame }) => {
+  const photo = useLoader(THREE.ImageLoader, frame.photoUrl);
+  const style = resolveFrameStyle(frame.frame, photo.naturalWidth, photo.naturalHeight, frame.slot);
   return <ComposedFrame photo={photo} style={style} />;
 };
 
@@ -131,7 +131,7 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
             {f.photoUrl && (
               <Suspense fallback={null}>
                 <FrameBoundary>
-                  <FramedPhoto url={f.photoUrl} slot={f.slot} />
+                  <FramedPhoto frame={f} />
                 </FrameBoundary>
               </Suspense>
             )}
