@@ -4,8 +4,9 @@ import { LIMITS, type TreeData } from '../utils/treeData';
 import type { FrameStyle } from '../utils/photoFrameStyle';
 import { normalizeDeck } from '../utils/deckOrder';
 import type { UploadReport } from '../utils/photoUpload';
-import { PhotoDeck } from './PhotoDeck';
+import { PhotoDeck, type PhotoSize, type PhotoSizes } from './PhotoDeck';
 import { ShareDialog } from './ShareDialog';
+import { MemoryDialog } from './MemoryDialog';
 
 export interface EditorPanelProps {
   tree: TreeData;
@@ -17,13 +18,14 @@ export interface EditorPanelProps {
   onRetry: () => void;
   onReload: () => void;
   onPreview: () => void;
+  onBackToEditor: () => void;
   /** 多选上传：逐张串行，解不开的跳过计数；网络 / 鉴权错误抛出（之前成功的已经在树里） */
   onUploadPhotos: (files: File[]) => Promise<{ added: string[]; report: UploadReport }>;
   onReorder: (index: number, dir: -1 | 1) => void;
   onRemove: (index: number) => void;
   onMessage: (index: number, text: string) => void;
   onFrameStyle: (index: number, style: FrameStyle) => void;
-  /** 预览模式：保持挂载（deck 状态不丢），只加 hidden */
+  /** 预览模式：保持挂载（deck 状态不丢），只加 hidden；三个固定按钮和灯箱也在这里渲染 */
   hidden: boolean;
 }
 
@@ -41,13 +43,16 @@ const summarizeUpload = (report: UploadReport): string[] => {
 };
 
 // 编辑面板：标题 / 署名字段 + 照片卡片堆 + 底部按钮。样式在 styles/editor.css（class 名跟原型一致）
-export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl, editUrl, onChange, onRetry, onReload, onPreview, onUploadPhotos, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
+export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl, editUrl, onChange, onRetry, onReload, onPreview, onBackToEditor, onUploadPhotos, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
   // deck 的视觉顺序和前卡：纯 UI 状态，每次渲染从 tree.frames 规范化（删掉的剔掉、新加的排末尾）
   const [deckOrder, setDeckOrder] = useState<string[]>(() => tree.frames.map((f) => f.id));
   const [activeId, setActiveId] = useState<string | null>(() => deckOrder[0] ?? null);
   const [expanded, setExpanded] = useState(false);
   const frameIds = useMemo(() => tree.frames.map((f) => f.id), [tree.frames]);
   const deck = useMemo(() => normalizeDeck(frameIds, deckOrder, activeId), [frameIds, deckOrder, activeId]);
+  // 每张照片的自然尺寸：缩略图加载完记下。展开卡和灯箱共用——没手选风格的要按照片横竖定
+  const [sizes, setSizes] = useState<PhotoSizes>({});
+  const onSize = (id: string, s: PhotoSize) => setSizes((prev) => (prev[id] ? prev : { ...prev, [id]: s }));
   const promote = (id: string) => {
     setDeckOrder([id, ...deck.order.filter((x) => x !== id)]);
     setActiveId(id);
@@ -101,6 +106,32 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
 
   // 分享对话框的开关；预览模式右上角的 Share 打开的是同一个
   const [shareOpen, setShareOpen] = useState(false);
+  // 灯箱（Photo cards）：从正在看的那张开始，没在看的就第一张
+  const [memoryOpen, setMemoryOpen] = useState(false);
+  const memoryStart = Math.max(0, tree.frames.findIndex((f) => f.id === activeId));
+
+  // Escape：对话框 / 灯箱开着归它们自己（原生 dialog 的 cancel、PhotoViewer 自己的监听）；预览模式退回编辑；再不然收起展开卡
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('dialog[open], [data-photo-viewer]')) return;
+      if (hidden) onBackToEditor();
+      else if (expanded) setExpanded(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hidden, expanded, onBackToEditor]);
+
+  // 预览进出时焦点跟着走：进 → Back to editor，出 → Preview tree（和原型一致，键盘用户不用再找）
+  const returnRef = useRef<HTMLButtonElement>(null);
+  const previewRef = useRef<HTMLButtonElement>(null);
+  const wasHidden = useRef(hidden);
+  useEffect(() => {
+    if (hidden === wasHidden.current) return;
+    wasHidden.current = hidden;
+    if (hidden) returnRef.current?.focus({ preventScroll: true });
+    else previewRef.current?.focus({ preventScroll: true });
+  }, [hidden]);
 
   const field = (name: FieldName, label: string, max: number) => (
     <div className={`field${tree[name] ? ' has-value' : ''}`}>
@@ -206,6 +237,8 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
                 frames={tree.frames}
                 state={deck}
                 expanded={expanded}
+                sizes={sizes}
+                onSize={onSize}
                 onPromote={promote}
                 onCollapse={() => setExpanded(false)}
                 onMessage={onMessage}
@@ -225,12 +258,37 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
           <button type="button" className="footer-share" data-share-open onClick={() => setShareOpen(true)}>
             Share
           </button>
-          <button type="button" className="preview-button" data-preview onClick={onPreview}>
+          <button ref={previewRef} type="button" className="preview-button" data-preview onClick={onPreview}>
             Preview tree
           </button>
         </footer>
       </aside>
-      {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share 也要能打开它 */}
+
+      {/* 预览模式的三个固定按钮：只在面板 hidden 时渲染（CSS 里都靠 .preview-mode 显示） */}
+      {hidden && (
+        <>
+          <button ref={returnRef} type="button" className="return-button" data-back-to-editor onClick={onBackToEditor}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6}>
+              <path d="m14 6-6 6 6 6M8 12h13" />
+            </svg>
+            Back to editor
+          </button>
+          <button type="button" className="footer-share preview-share" data-share-open onClick={() => setShareOpen(true)}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 15V3m-4 4 4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8" />
+            </svg>
+            Share
+          </button>
+          {tree.frames.length > 0 && (
+            <button type="button" className="footer-share preview-card-button" data-open-memory onClick={() => setMemoryOpen(true)}>
+              View photo cards
+            </button>
+          )}
+        </>
+      )}
+
+      {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share / 底部 Photo cards 也要能打开它们 */}
+      <MemoryDialog frames={tree.frames} startIndex={memoryStart} sizes={sizes} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
       <ShareDialog viewUrl={viewUrl} editUrl={editUrl} open={shareOpen} onClose={() => setShareOpen(false)} />
     </>
   );

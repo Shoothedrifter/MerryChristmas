@@ -95,7 +95,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
             <TreeStage tree={auto.tree} sharedState={sharedState} variant="editor" />
           </div>
         </section>
-        {/* 预览模式：面板保持挂载（deck 状态不丢），只加 hidden */}
+        {/* 预览模式：面板保持挂载（deck 状态不丢），只加 hidden；三个固定按钮和两个对话框由 EditorPanel 在面板外渲染 */}
         <EditorPanel
           tree={auto.tree}
           status={auto.status}
@@ -104,7 +104,11 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           onChange={auto.update}
           onRetry={auto.retry}
           onReload={onReload}
-          onPreview={() => setPreviewing(true)}
+          onPreview={() => {
+            setPreviewing(true);
+            window.scrollTo({ top: 0 });
+          }}
+          onBackToEditor={() => setPreviewing(false)}
           onUploadPhotos={uploadMany}
           onReorder={reorder}
           onRemove={remove}
@@ -113,14 +117,6 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           hidden={previewing}
         />
       </main>
-      {previewing && (
-        <button
-          onClick={() => setPreviewing(false)}
-          className="absolute top-6 right-6 z-30 font-serif text-sm tracking-widest uppercase text-yellow-200 underline underline-offset-4"
-        >
-          Back to editing
-        </button>
-      )}
     </div>
   );
 };

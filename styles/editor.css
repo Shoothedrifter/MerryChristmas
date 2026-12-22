@@ -126,6 +126,11 @@
 .return-button:hover {
   background: #1a1f18;
 }
+/* 没尺寸的 svg 按 300×150 参与 flex 布局，会把文字挤折行 */
+.return-button svg {
+  width: 16px;
+  height: 16px;
+}
 
 /* ---------- 面板：双层边框 + 内线 + 角饰 ---------- */
 .panel {
@@ -810,6 +815,12 @@
   font-weight: 400;
   transition: background 0.16s, border-color 0.16s;
 }
+.footer-share svg,
+.preview-button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
 .footer-share:hover {
   background: #d4bd8a1c;
   border-color: #d1b67f;
@@ -844,6 +855,10 @@
   transform: translateX(-50%);
 }
 .preview-mode .panel {
+  display: none;
+}
+/* 预览下底部居中的 View photo cards 本身就是提示，观看提示（bottom-8 / z-10）会压在它上面 */
+.preview-mode [data-viewer-hint] {
   display: none;
 }
 .preview-mode .layout {
@@ -1148,8 +1163,9 @@
   .deck-back {
     width: min(74%, 251px);
   }
+  /* 手机端抬到右下角 Enable hand gesture（顶边约在 bottom 64px）之上，原型的 18px 会叠上去 */
   .preview-card-button {
-    bottom: 18px;
+    bottom: 76px;
   }
   .memory-dialog .dialog-body {
     padding: 17px;

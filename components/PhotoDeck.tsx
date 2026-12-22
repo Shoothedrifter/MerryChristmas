@@ -9,6 +9,9 @@ export interface PhotoDeckProps {
   /** 视觉顺序 + 前卡（EditorPanel 持有，每次渲染从 tree.frames 规范化） */
   state: DeckState;
   expanded: boolean;
+  /** 每张照片的自然尺寸（EditorPanel 持有，和灯箱共用）：有效风格要按照片横竖算 */
+  sizes: PhotoSizes;
+  onSize: (id: string, s: PhotoSize) => void;
   onPromote: (id: string) => void;
   onCollapse: () => void;
   onMessage: (index: number, text: string) => void;
@@ -24,10 +27,11 @@ const FAN_SLOTS = [
   { x: -9, y: -14, angle: 2.8, z: 1 },
 ];
 
-interface Size {
+export interface PhotoSize {
   w: number;
   h: number;
 }
+export type PhotoSizes = Record<string, PhotoSize>;
 
 // promote 时的飞入动画起点：从被点的那张背卡的位置出发
 interface PendingMotion {
@@ -37,7 +41,7 @@ interface PendingMotion {
 
 type FocusTarget = 'collapse' | 'front';
 
-const Thumb: React.FC<{ frame: PhotoFrame; className?: string; onSize: (id: string, s: Size) => void }> = ({ frame, className, onSize }) => (
+const Thumb: React.FC<{ frame: PhotoFrame; className?: string; onSize: (id: string, s: PhotoSize) => void }> = ({ frame, className, onSize }) => (
   <img
     src={frame.photoUrl}
     alt=""
@@ -51,10 +55,7 @@ const Thumb: React.FC<{ frame: PhotoFrame; className?: string; onSize: (id: stri
 
 // 面板里的照片卡片堆：最多 3 张背卡扇形叠着 + 1 张前卡（折叠 = 缩略卡，展开 = 相框预览 + 祝福 + 风格 / 排序 / 删除），下面一条缩略图轨道。
 // 视觉顺序只是 UI 状态，不改 tree.frames；"Photo N" 的 N 永远按照片在 tree.frames 里的位置
-export const PhotoDeck: React.FC<PhotoDeckProps> = ({ frames, state, expanded, onPromote, onCollapse, onMessage, onFrameStyle, onReorder, onRemove }) => {
-  // 每张照片的自然尺寸：缩略图加载完记下，有效风格要按照片方向算
-  const [sizes, setSizes] = useState<Record<string, Size>>({});
-  const onSize = (id: string, s: Size) => setSizes((prev) => (prev[id] ? prev : { ...prev, [id]: s }));
+export const PhotoDeck: React.FC<PhotoDeckProps> = ({ frames, state, expanded, sizes, onSize, onPromote, onCollapse, onMessage, onFrameStyle, onReorder, onRemove }) => {
   const styleOf = (frame: PhotoFrame): FrameStyle => {
     const s = sizes[frame.id];
     // 没记到尺寸时按 1×1 算（不算竖图 → 走拍立得），加载完自动重算
