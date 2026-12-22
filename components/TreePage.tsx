@@ -6,6 +6,7 @@ import { applySlots } from '../utils/frameSlots';
 import { generateFrameId } from '../utils/treeData';
 import { treeEditPath, treePath } from '../utils/treeRoute';
 import type { TreeData } from '../utils/treeData';
+import type { FrameStyle } from '../utils/photoFrameStyle';
 import { SharedState } from '../types';
 import { TreeStage } from './TreeStage';
 import { EditorPanel } from './EditorPanel';
@@ -61,6 +62,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
   };
   const remove = (i: number) => update({ frames: applySlots(treeRef.current.frames.filter((_, j) => j !== i)) });
   const message = (i: number, text: string) => update({ frames: treeRef.current.frames.map((f, j) => (j === i ? { ...f, message: text } : f)) });
+  const frameStyle = (i: number, style: FrameStyle) => update({ frames: treeRef.current.frames.map((f, j) => (j === i ? { ...f, frame: style } : f)) });
   const onReload = () => {
     getTree(id, editKey)
       .then((r) => auto.replace(r.tree, r.etag))
@@ -75,9 +77,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
             <TreeStage tree={auto.tree} sharedState={sharedState} variant="editor" />
           </div>
         </section>
-      </main>
-      {/* 旧面板还是 fixed 定位，先放在 .layout 外；Task 5 重写后挪进 grid 第二列 */}
-      {!previewing && (
+        {/* 预览模式：面板保持挂载（deck 状态不丢），只加 hidden */}
         <EditorPanel
           tree={auto.tree}
           status={auto.status}
@@ -91,8 +91,10 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           onReorder={reorder}
           onRemove={remove}
           onMessage={message}
+          onFrameStyle={frameStyle}
+          hidden={previewing}
         />
-      )}
+      </main>
       {previewing && (
         <button
           onClick={() => setPreviewing(false)}

@@ -24,10 +24,11 @@
   font-size: 14px;
   -webkit-font-smoothing: antialiased;
 }
-.editor-root button,
-.editor-root input,
-.editor-root select,
-.editor-root textarea {
+/* 控件重置用 :where() 把特异性归零，下面的 .deck-front / .add-pill 等才能盖过它 */
+:where(.editor-root) button,
+:where(.editor-root) input,
+:where(.editor-root) select,
+:where(.editor-root) textarea {
   font: inherit;
   letter-spacing: inherit;
   color: inherit;
@@ -144,6 +145,10 @@
     0 18px 60px #0006;
   isolation: isolate;
 }
+/* 预览模式：组件不卸载只加 hidden，要压过上面的 display:flex */
+.panel[hidden] {
+  display: none;
+}
 .panel::before {
   content: '';
   position: absolute;
@@ -193,6 +198,23 @@
   line-height: 1;
   letter-spacing: -0.045em;
 }
+/* 保存状态：面板标题右侧（原型没有，生产必须有） */
+.save-status {
+  max-width: 50%;
+  color: #ab9c81;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: right;
+}
+.save-status[data-save-status='error'],
+.save-status[data-save-status='conflict'] {
+  color: #e6a48d;
+}
+.save-status button {
+  color: #e6d3ad;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .panel-footer {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.65fr);
@@ -221,8 +243,14 @@
 }
 .count {
   color: #ab9c81;
-  font-size: 11px;
+  font-size: 10px;
   font-variant-numeric: tabular-nums;
+  opacity: 0;
+}
+/* 计数只在有值或聚焦时显示 */
+.field:focus-within .count,
+.field.has-value .count {
+  opacity: 1;
 }
 .field input {
   width: 100%;
@@ -471,32 +499,42 @@
 }
 .deck-card-info {
   min-width: 0;
+  display: block;
 }
 .deck-name {
+  display: block;
   font-size: 17px;
   font-weight: 400;
   line-height: 1.09;
   letter-spacing: -0.024em;
   color: #322920;
-  overflow-wrap: anywhere;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .deck-front.compact .deck-name {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+  white-space: normal;
   overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .deck-front.open .deck-name {
   font-size: 19px;
   line-height: 1.14;
 }
 .deck-style {
+  display: block;
   margin-top: 5px;
   color: #5a6554;
   font-size: 15px;
   line-height: 1.06;
 }
 .deck-edit {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   margin-top: 7px;
   color: #35513e;
   font-size: 11px;
@@ -631,6 +669,31 @@
 .deck-delete:hover {
   background: #f3d9d1;
 }
+/* 树上前后移（原型没有）：展开卡 controls 的第二行，两个并排 */
+.deck-moves {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.deck-move {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #a9b5a2;
+  border-radius: 4px;
+  background: #ffffff40;
+  color: #35513e;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  transition: background 0.15s;
+}
+.deck-move:hover:not(:disabled) {
+  background: #ffffff80;
+}
+.deck-move:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
 .deck-front.is-promoted {
   animation: editor-bringToFront 0.3s cubic-bezier(0.22, 0.68, 0.23, 1) both;
 }
@@ -727,6 +790,10 @@
 }
 .preview-button:hover {
   background: #e1cca4;
+}
+/* 面板底部只有 Preview 一个按钮时占满整行（Share 按钮加上后自动回到两列） */
+.panel-footer .preview-button:only-child {
+  grid-column: 1 / -1;
 }
 .footer-share {
   width: 100%;
