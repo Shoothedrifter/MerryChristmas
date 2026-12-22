@@ -1143,6 +1143,8 @@
   }
   .preview-mode .stage {
     height: calc(100svh - 36px);
+    /* 面板藏起来后正好一屏：留 6px 边距会让 .editor-root 还能滚 6px */
+    margin-bottom: 0;
   }
   .preview-mode .greeting {
     top: 62px;

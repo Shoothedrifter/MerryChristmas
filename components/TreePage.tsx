@@ -86,9 +86,11 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
       .then((r) => auto.replace(r.tree, r.etag))
       .catch(() => {});
   };
+  // 整页滚动容器是 .editor-root（fixed + overflow-y:auto），不是 window：手机端滚到面板点 Preview 后要滚回舞台
+  const editorRootRef = useRef<HTMLDivElement>(null);
   // 编辑页骨架：.editor-root（整页滚动容器）> .layout（两列 grid）> .stage > TreeStage variant="editor"
   return (
-    <div className={`editor-root${previewing ? ' preview-mode' : ''}`}>
+    <div ref={editorRootRef} className={`editor-root${previewing ? ' preview-mode' : ''}`}>
       <main className="layout">
         <section className="stage" aria-label="Christmas tree preview">
           <div className="absolute inset-0">
@@ -106,7 +108,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           onReload={onReload}
           onPreview={() => {
             setPreviewing(true);
-            window.scrollTo({ top: 0 });
+            editorRootRef.current?.scrollTo({ top: 0 });
           }}
           onBackToEditor={() => setPreviewing(false)}
           onUploadPhotos={uploadMany}
