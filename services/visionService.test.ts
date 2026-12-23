@@ -13,6 +13,16 @@ import { MEDIAPIPE_WASM_URL } from './mediapipeConfig';
 const forVisionTasks = vi.mocked(FilesetResolver.forVisionTasks);
 const createFromOptions = vi.mocked(HandLandmarker.createFromOptions);
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
 // 第 call 次创建时使用的 delegate
 const delegateOf = (call: number) => createFromOptions.mock.calls[call][1].baseOptions?.delegate;
 
@@ -60,6 +70,58 @@ describe('VisionService.initialize', () => {
 
     await expect(service.initialize()).rejects.toThrow('CPU is not available either');
   });
+
+  it('WASM 准备期间停止后不再创建模型', async () => {
+    const fileset = deferred<Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>>();
+    forVisionTasks.mockReturnValueOnce(fileset.promise);
+    const service = new VisionService(() => {});
+    const initializing = service.initialize();
+
+    service.stop();
+    fileset.resolve({ wasmLoaderPath: '', wasmBinaryPath: '' });
+    await initializing;
+
+    expect(createFromOptions).not.toHaveBeenCalled();
+  });
+
+  it.each(['GPU', 'CPU'] as const)('停止后才创建成功的 %s 模型会被释放', async (delegate) => {
+    if (delegate === 'CPU') createFromOptions.mockRejectedValueOnce(new Error('GPU is not available'));
+    const model = deferred<HandLandmarker>();
+    const requested = deferred<void>();
+    const close = vi.fn();
+    createFromOptions.mockImplementationOnce(() => {
+      requested.resolve();
+      return model.promise;
+    });
+    const service = new VisionService(() => {});
+    const initializing = service.initialize();
+    await requested.promise;
+
+    service.stop();
+    model.resolve({ close } as unknown as HandLandmarker);
+    await initializing;
+
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('取消后才收到 GPU 失败结果时不再请求 CPU 模型', async () => {
+    const model = deferred<HandLandmarker>();
+    const requested = deferred<void>();
+    createFromOptions.mockImplementationOnce(() => {
+      requested.resolve();
+      return model.promise;
+    }).mockResolvedValueOnce({} as HandLandmarker);
+    const service = new VisionService(() => {});
+    const initializing = service.initialize();
+    await requested.promise;
+
+    service.stop();
+    model.reject(new Error('GPU is not available'));
+    await initializing;
+
+    expect(createFromOptions).toHaveBeenCalledTimes(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
 });
 
 describe('VisionService.start', () => {
@@ -83,7 +145,7 @@ describe('VisionService.start', () => {
     vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
     const detectForVideo = vi.fn(() => ({ landmarks: [] }));
     const service = new VisionService(() => {});
-    (service as unknown as { handLandmarker: unknown }).handLandmarker = { detectForVideo };
+    (service as unknown as { handLandmarker: unknown }).handLandmarker = { detectForVideo, close: vi.fn() };
     return { service, detectForVideo, video: makeVideo(readyState) };
   };
 
@@ -119,5 +181,18 @@ describe('VisionService.start', () => {
     await service.start(video);
 
     expect(detectForVideo).toHaveBeenCalledTimes(1);
+  });
+
+  it('等待视频首帧时停止，解除监听和超时且不进入检测循环', async () => {
+    const { service, detectForVideo, video } = makeDetecting(0);
+    const started = service.start(video);
+
+    service.stop();
+
+    expect(video.onloadeddata).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+    await started;
+    expect(detectForVideo).not.toHaveBeenCalled();
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
   });
 });

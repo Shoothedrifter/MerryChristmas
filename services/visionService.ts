@@ -10,11 +10,15 @@ export class VisionService {
   private video: HTMLVideoElement | null = null;
   private lastVideoTime = -1;
   private animationId: number | null = null;
+  private stopped = false;
+  private cancelVideoReady: (() => void) | null = null;
 
   constructor(private onResults: (expansion: number, hasHands: boolean) => void) {}
 
   async initialize() {
+    if (this.stopped) return;
     const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
+    if (this.stopped) return;
 
     const create = (delegate: "CPU" | "GPU") =>
       HandLandmarker.createFromOptions(vision, {
@@ -26,48 +30,58 @@ export class VisionService {
         numHands: 2,
       });
 
+    let landmarker: HandLandmarker;
     try {
-      this.handLandmarker = await create("GPU");
+      landmarker = await create('GPU');
     } catch (gpuError) {
+      if (this.stopped) return;
       // 虚拟机、部分集成显卡、关掉了硬件加速的浏览器都不支持 GPU 委托，
       // 退回 CPU 仍能运行，只是慢一些
-      console.warn("HandLandmarker 的 GPU 委托不可用，回退到 CPU：", gpuError);
-      this.handLandmarker = await create("CPU");
+      console.warn('HandLandmarker 的 GPU 委托不可用，回退到 CPU：', gpuError);
+      landmarker = await create('CPU');
     }
+
+    // 创建模型的 Promise 无法取消，卸载后才返回的模型必须立刻释放。
+    if (this.stopped) {
+      landmarker.close();
+      return;
+    }
+    this.handLandmarker = landmarker;
   }
 
   async start(videoElement: HTMLVideoElement) {
+    if (this.stopped) return;
     this.video = videoElement;
 
-    if (this.video.readyState < 2) {
-      await this.waitForVideoReady();
+    if (videoElement.readyState < 2) {
+      await this.waitForVideoReady(videoElement);
     }
 
-    this.predictLoop();
+    if (!this.stopped) this.predictLoop();
   }
 
   // 等待视频首帧。摄像头被其他程序占用、或授权后被系统收回时 loadeddata 可能永远不触发，
   // 没有超时的话 start() 会一直挂起，界面停在「加载中」
-  private waitForVideoReady(): Promise<void> {
+  private waitForVideoReady(video: HTMLVideoElement): Promise<void> {
     return new Promise((resolve, reject) => {
-      const video = this.video;
-      if (!video) {
-        reject(new Error("没有可用的视频元素"));
-        return;
-      }
-
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (video.onloadeddata === finish) video.onloadeddata = null;
+        this.cancelVideoReady = null;
+      };
+      const finish = () => {
+        cleanup();
+        resolve();
+      };
       const timer = setTimeout(() => {
-        video.onloadeddata = null;
+        cleanup();
         reject(
           new Error(`摄像头画面在 ${VIDEO_READY_TIMEOUT_MS / 1000} 秒内没有就绪，请检查摄像头是否被其他程序占用`)
         );
       }, VIDEO_READY_TIMEOUT_MS);
 
-      video.onloadeddata = () => {
-        clearTimeout(timer);
-        video.onloadeddata = null;
-        resolve();
-      };
+      video.onloadeddata = finish;
+      this.cancelVideoReady = finish;
     });
   }
 
@@ -95,11 +109,15 @@ export class VisionService {
   };
 
   stop() {
-    if (this.animationId) {
+    this.stopped = true;
+    this.cancelVideoReady?.();
+    if (this.animationId !== null) {
       cancelAnimationFrame(this.animationId);
+      this.animationId = null;
     }
-    // Close and nullify to prevent predictLoop from running on a closed instance
-    this.handLandmarker?.close();
+    this.video = null;
+    const landmarker = this.handLandmarker;
     this.handLandmarker = null;
+    landmarker?.close();
   }
 }

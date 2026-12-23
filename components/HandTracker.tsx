@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { VisionService } from '../services/visionService';
-import { SharedState } from '../types';
+import React, { useEffect, useEffectEvent, useRef } from 'react';
+import { startHandTracking } from '../services/handTracking';
+import type { SharedState } from '../types';
 
 interface HandTrackerProps {
   onReady: () => void;
@@ -18,52 +18,32 @@ export const HandTracker: React.FC<HandTrackerProps> = ({ onReady, onError, shar
       : 'fixed bottom-4 right-4 w-32 h-24 object-cover opacity-50 rounded-lg border border-yellow-500 z-50 pointer-events-none transform scale-x-[-1]';
 
   const videoRef = useRef<HTMLVideoElement>(null);
-  const visionServiceRef = useRef<VisionService | null>(null);
+  // 状态通知随渲染更新，摄像头会话只取决于是否开启手势。
+  const notifyReady = useEffectEvent(() => onReady());
+  const notifyError = useEffectEvent((error: unknown) => {
+    console.error(error);
+    onError(error instanceof Error && error.message ? error.message : 'Failed to access camera');
+  });
 
   useEffect(() => {
-    if (!isActive) return;
+    const video = videoRef.current;
+    if (!isActive || !video) return;
 
-    const init = async () => {
-      try {
-        const vision = new VisionService((expansion, hasHands) => {
-          // 只记录目标值，不在这里做平滑：平滑放在渲染循环里按帧间隔计算（见 Scene 的 ExpansionDriver），
-          // 这样既不触发 React 重渲染，也不受摄像头检测帧率影响
-          sharedState.current.targetExpansion = hasHands ? expansion : 0; // Reset if no hands
-        });
-
-        visionServiceRef.current = vision;
-        await vision.initialize();
-
-        const stream = await navigator.mediaDevices.getUserMedia({ 
-            video: { 
-                width: 640, 
-                height: 480,
-                frameRate: { ideal: 30 } 
-            } 
-        });
-        
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play();
-          await vision.start(videoRef.current);
-          onReady();
-        }
-      } catch (err: any) {
-        console.error(err);
-        onError(err.message || "Failed to access camera");
-      }
-    };
-
-    init();
+    const stop = startHandTracking({
+      video,
+      onResults: (expansion, hasHands) => {
+        // 只写目标值，由渲染循环按帧间隔做平滑。
+        sharedState.current.targetExpansion = hasHands ? expansion : 0;
+      },
+      onReady: () => notifyReady(),
+      onError: (error) => notifyError(error),
+    });
 
     return () => {
-      visionServiceRef.current?.stop();
-      if (videoRef.current && videoRef.current.srcObject) {
-        const stream = videoRef.current.srcObject as MediaStream;
-        stream.getTracks().forEach(track => track.stop());
-      }
+      stop();
+      sharedState.current.targetExpansion = 0;
     };
-  }, [isActive, onReady, onError, sharedState]);
+  }, [isActive, sharedState]);
 
   return (
     <video
