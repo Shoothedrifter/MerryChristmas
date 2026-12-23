@@ -8,6 +8,7 @@ import { TreeTitle } from './TreeTitle';
 import { EditorGreeting } from './EditorGreeting';
 import { ViewerHint } from './ViewerHint';
 import { PhotoViewer } from './PhotoViewer';
+import { MemoryDialog } from './MemoryDialog';
 import { framePreloadLinks } from '../utils/photoFrameStyle';
 import { SharedState } from '../types';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
@@ -40,6 +41,7 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
   const [gesture, setGesture] = useState<'off' | 'loading' | 'active' | 'error'>('off');
   // 点到的相框：有值就弹 viewer
   const [viewerFrame, setViewerFrame] = useState<PhotoFrame | null>(null);
+  const [memoryOpen, setMemoryOpen] = useState(false);
 
   const linkClass = 'pointer-events-auto text-yellow-500/80 hover:text-yellow-200 underline underline-offset-4';
   return (
@@ -58,6 +60,21 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
 
       {editor ? <EditorGreeting tree={tree} visible={titleVisible} /> : <TreeTitle tree={tree} visible={titleVisible} />}
       <ViewerHint />
+
+      {/* 放在 3D 错误边界之外，摄像头小窗和底部提示也不会盖住入口。 */}
+      {!editor && tree.frames.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            className="absolute bottom-20 left-6 z-10 rounded-md border border-yellow-500/60 bg-black/80 px-3 py-2 font-serif text-sm text-yellow-100 hover:border-yellow-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-yellow-400 md:bottom-6"
+            onClick={() => setMemoryOpen(true)}
+          >
+            View photo cards
+          </button>
+          <MemoryDialog frames={tree.frames} startIndex={0} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
+        </>
+      )}
 
       {/* 右下角：做一棵自己的树（编辑页不要）+ 手势开关（不默认开摄像头，看树的人要先点一下） */}
       <div className="absolute bottom-6 right-6 z-10 flex flex-col items-end gap-2 font-serif text-xs uppercase tracking-widest">

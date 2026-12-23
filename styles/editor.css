@@ -1,6 +1,4 @@
-/* 编辑页样式：从原型 docs/prototypes/christmas_editor_photo_cards.html 整理。
-   所有规则限定在 .editor-root 下（看树页 /t/<id> 没有 .editor-root，不受影响）。
-   原型里同一选择器叠了几轮迭代，这里只保留最终生效的值。 */
+/* 编辑页和共享照片卡片的样式，从原型 docs/prototypes/christmas_editor_photo_cards.html 整理。 */
 
 /* ---------- 根：变量 + 重置 ---------- */
 .editor-root {
@@ -25,7 +23,7 @@
   -webkit-font-smoothing: antialiased;
 }
 /* 控件重置用 :where() 把特异性归零，下面的 .deck-front / .add-pill 等才能盖过它 */
-:where(.editor-root) button,
+:where(.editor-root, .memory-dialog) button,
 :where(.editor-root) input,
 :where(.editor-root) select,
 :where(.editor-root) textarea {
@@ -37,13 +35,15 @@
   margin: 0;
   padding: 0;
 }
-.editor-root button {
+.editor-root button,
+.memory-dialog button {
   cursor: pointer;
 }
 .editor-root button:focus-visible,
 .editor-root input:focus-visible,
 .editor-root select:focus-visible,
-.editor-root textarea:focus-visible {
+.editor-root textarea:focus-visible,
+.memory-dialog button:focus-visible {
   outline: 2px solid #d7b97d;
   outline-offset: 3px;
 }
@@ -910,7 +910,8 @@
 }
 
 /* ---------- 原生 <dialog>：分享 / 灯箱 ---------- */
-.editor-root dialog {
+.editor-root dialog,
+.memory-dialog {
   max-width: calc(100vw - 28px);
   max-height: calc(100svh - 40px);
   overflow-y: auto;
@@ -921,7 +922,8 @@
   color: #eee3d0;
   box-shadow: inset 0 0 0 5px #9d825322, 0 28px 90px #000a;
 }
-.editor-root dialog::backdrop {
+.editor-root dialog::backdrop,
+.memory-dialog::backdrop {
   background: #080c09ad;
   backdrop-filter: blur(3px);
 }
@@ -1025,7 +1027,11 @@
   margin-top: 8px;
 }
 
-/* ---------- 预览模式下的灯箱（memory） ---------- */
+/* ---------- 观看页和编辑预览的照片卡片 ---------- */
+.memory-dialog {
+  font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+  font-size: 14px;
+}
 .memory-dialog .dialog-body {
   width: min(460px, calc(100vw - 34px));
   padding: 23px;
@@ -1224,7 +1230,8 @@
 @media (prefers-reduced-motion: reduce) {
   .editor-root *,
   .editor-root *::before,
-  .editor-root *::after {
+  .editor-root *::after,
+  .memory-dialog * {
     transition: none !important;
   }
   .photo-deck,
