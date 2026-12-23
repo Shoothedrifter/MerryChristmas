@@ -6,7 +6,7 @@ import {
   BALL_COUNT, BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
   GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, GIFT_VARIANTS, HANGER_OUTWARD_OFFSET, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
   SNOWMAN_COUNT, SNOWMAN_SIZE, TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
-  hangerRotation, scatterPose,
+  getSimpleGiftColors, hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
 
@@ -45,6 +45,20 @@ const angleGaps = (angles: number[]) => {
   const sorted = [...angles].sort((a, b) => a - b);
   return sorted.map((a, i) => (i === sorted.length - 1 ? sorted[0] + 2 * Math.PI - a : sorted[i + 1] - a));
 };
+
+describe('getSimpleGiftColors', () => {
+  it('低档的三款礼物保留 GLB 的原包装纸与丝带色', () => {
+    expect(getSimpleGiftColors({ model: 0, variant: 0 })).toEqual(['#8c132a', '#e0bd75']);
+    expect(getSimpleGiftColors({ model: 1, variant: 0 })).toEqual(['#c29e5d', '#9b2037']);
+    expect(getSimpleGiftColors({ model: 2, variant: 0 })).toEqual(['#b22036', '#e0bd75']);
+  });
+
+  it('换色只替换包装纸，丝带仍沿用该款模型颜色', () => {
+    expect(getSimpleGiftColors({ model: 0, variant: 1 })).toEqual(['#1E7A4A', '#e0bd75']);
+    expect(getSimpleGiftColors({ model: 1, variant: 2 })).toEqual(['#F2E6CC', '#9b2037']);
+    expect(getSimpleGiftColors({ model: 2, variant: 1 })).toEqual(['#1E7A4A', '#e0bd75']);
+  });
+});
 
 describe('generateGifts', () => {
   const gifts = generateGifts(createSeededRandom(2026));

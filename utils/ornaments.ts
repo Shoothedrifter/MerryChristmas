@@ -75,6 +75,18 @@ export interface Gift {
   variant: number; // 包装纸变体在 GIFT_VARIANTS[model] 里的索引
 }
 
+// 低档不会加载 GLB，原色取自三款模型的包装纸与丝带材质。
+const SIMPLE_GIFT_COLORS = [
+  ['#8c132a', '#e0bd75'],
+  ['#c29e5d', '#9b2037'],
+  ['#b22036', '#e0bd75'],
+] as const;
+
+export function getSimpleGiftColors({ model, variant }: Pick<Gift, 'model' | 'variant'>): readonly [paper: string, ribbon: string] {
+  const [paper, ribbon] = SIMPLE_GIFT_COLORS[model];
+  return [GIFT_VARIANTS[model][variant].hex ?? paper, ribbon];
+}
+
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
 function shuffle<T>(arr: T[], random: () => number): T[] {

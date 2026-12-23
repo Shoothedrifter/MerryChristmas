@@ -1,4 +1,4 @@
-import React, { useRef, useMemo, useState, useLayoutEffect } from 'react';
+import React, { useRef, useMemo, useState, useLayoutEffect, useSyncExternalStore } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer, MeshReflectorMaterial } from '@react-three/drei';
 import { EffectComposer, SelectiveBloom, ToneMapping, Vignette, SMAA } from '@react-three/postprocessing';
@@ -19,6 +19,7 @@ import { CAMERA_FOV } from '../utils/framing';
 import type { ViewBounds } from '../utils/framing';
 import { createSeededRandom } from '../utils/seededRandom';
 import { generateFrameSlots } from '../utils/frameSlots';
+import { selectSceneQuality } from '../utils/sceneQuality';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 import * as THREE from 'three';
 
@@ -36,6 +37,21 @@ interface SceneProps {
 
 // 没有树时的 frames：必须是模块级常量，理由同 Ornaments 的 NO_AVOID（默认值写 [] 每次渲染都是新引用）
 const EMPTY_FRAMES: PhotoFrame[] = [];
+const COARSE_POINTER = '(pointer: coarse)';
+
+function readSceneQuality() {
+  return selectSceneQuality(window.innerWidth, window.innerHeight, window.matchMedia(COARSE_POINTER).matches);
+}
+
+function subscribeSceneQuality(onChange: () => void): () => void {
+  const pointer = window.matchMedia(COARSE_POINTER);
+  pointer.addEventListener('change', onChange);
+  window.addEventListener('resize', onChange);
+  return () => {
+    pointer.removeEventListener('change', onChange);
+    window.removeEventListener('resize', onChange);
+  };
+}
 
 // 每帧把目标值平滑成当前的展开程度。目标值取手势和指针按住的较大值，两种输入可以叠加。
 // 平滑放在渲染循环里按 delta 计算，而不是在约 30fps 的摄像头循环里，这样与检测帧率、渲染帧率都无关。
@@ -54,30 +70,28 @@ const ExpansionDriver: React.FC<SceneProps> = ({ sharedState }) => {
 // 否则 roughness=1 的地板会把 Environment 里的暖色 Lightformer 面板平均成一片棕色。
 // Environment 在 useLayoutEffect 里写入 scene.environment，本组件在 JSX 里排在它后面，挂载时就读得到。
 // mixStrength=400：drei 的倒影是乘在反照率上的（#050505 ≈ 0.0015），不放大几百倍就看不见。
-const Floor: React.FC = () => {
+const ReflectiveFloorMaterial: React.FC = () => {
   const scene = useThree((state) => state.scene);
   const [envMap, setEnvMap] = useState<THREE.Texture | null>(null);
   useLayoutEffect(() => { setEnvMap(scene.environment); }, [scene]);
   return (
-    <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]}>
-      <planeGeometry args={[100, 100]} />
-      <MeshReflectorMaterial
-        blur={[400, 100]}
-        resolution={512}
-        mixBlur={1}
-        mixStrength={400}
-        roughness={1}
-        depthScale={1.2}
-        color="#050505"
-        metalness={0.5}
-        envMap={envMap}
-        envMapIntensity={0}
-      />
-    </mesh>
+    <MeshReflectorMaterial
+      blur={[400, 100]}
+      resolution={512}
+      mixBlur={1}
+      mixStrength={400}
+      roughness={1}
+      depthScale={1.2}
+      color="#050505"
+      metalness={0.5}
+      envMap={envMap}
+      envMapIntensity={0}
+    />
   );
 };
 
 export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, viewBounds }) => {
+  const quality = useSyncExternalStore(subscribeSceneQuality, readSceneQuality);
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
@@ -89,7 +103,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   const avoid = useMemo(() => frameSlots.map((s) => s.position), [frameSlots]);
   return (
     <Canvas
-      dpr={[1, 2]}
+      dpr={quality.dpr}
       // 16:9 的初值，挂载后 CameraFraming 会按实际视口重算
       camera={{ fov: CAMERA_FOV, near: 0.1, far: 300, position: [0, -0.25, 34.58] }}
       // 自定义 shader 直接输出 HDR，tone mapping 交给后期链里的 ToneMapping 做
@@ -114,7 +128,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
         <TreePoints sharedState={sharedState} />
-        <Ornaments sharedState={sharedState} random={random} avoid={avoid} />
+        <Ornaments sharedState={sharedState} random={random} avoid={avoid} detailedModels={quality.detailedModels} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
         <SpiralLights sharedState={sharedState} />
       </group>
@@ -137,26 +151,32 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
         <Lightformer form="rect" intensity={2} color="#ffeebb" position={[0, 12, 7]} scale={[8, 3, 1]} />
       </Environment>
 
-      {/* 反射地板，必须排在 Environment 后面（见 Floor 里的说明） */}
-      <Floor />
+      {/* 反射材质排在 Environment 后面；低档用哑光材质省去每帧场景重绘和模糊。 */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]}>
+        <planeGeometry args={[100, 100]} />
+        {quality.reflectiveFloor ? <ReflectiveFloorMaterial /> : <meshBasicMaterial color="#050505" />}
+      </mesh>
 
       {/* 后期链：SelectiveBloom 只对 BLOOM_LAYER 层的物体发光（粒子云 + 光带），星尘和实体不受影响；
           粒子云输出的是 HDR，先 bloom 再做 ACES tone mapping */}
       {/* multisampling={0}：之前没显式关，实际一直开着 4x MSAA 再叠 SMAA */}
       <EffectComposer multisampling={0} enableNormalPass={false}>
-        <SelectiveBloom
-          selectionLayer={BLOOM_LAYER}
-          lights={bloomLights}
-          luminanceThreshold={1.0}
-          luminanceSmoothing={0.1}
-          mipmapBlur
-          intensity={0.9}
-          radius={0.7}
-        />
+        {quality.fullPostprocessing && (
+          <SelectiveBloom
+            selectionLayer={BLOOM_LAYER}
+            lights={bloomLights}
+            luminanceThreshold={1.0}
+            luminanceSmoothing={0.1}
+            mipmapBlur
+            intensity={0.9}
+            radius={0.7}
+          />
+        )}
+        {/* 低档沿用色调映射，保留 HDR 粒子和光带的颜色。 */}
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         <Vignette offset={0.15} darkness={0.9} />
         {/* Canvas 关闭了 MSAA（后期处理链路用不到），由 SMAA 负责消除几何边缘的锯齿 */}
-        <SMAA />
+        {quality.fullPostprocessing && <SMAA />}
       </EffectComposer>
 
       {/* 相机构图 + 轨道控制：距离、目标高度按视口算，整棵树完整可见 */}
