@@ -2,7 +2,7 @@
 
 A 3D particle Christmas tree built with Three.js and React Three Fiber, with cinematic lighting and gesture control through the webcam. Open your hand and the tree bursts apart; close your fist and it pulls back together.
 
-Hand tracking runs entirely in the browser with MediaPipe. No video is uploaded, and no API key or `.env` file is needed.
+Hand tracking runs entirely in the browser with MediaPipe. No video is uploaded, and the landing page needs no API key or `.env` file. The memory tree pages (`/create`, `/t/<id>`, `/edit/<id>`) keep their data in Vercel Blob and need two tokens locally — see [Storage](#storage).
 
 ## Tech Stack
 
@@ -36,7 +36,9 @@ Tailwind, the fonts, the MediaPipe WASM files and the hand landmarker model are 
 
 3. Open http://localhost:3000. If that port is taken, Vite moves to the next free one; check the terminal for the actual URL.
 
-4. Click **Enter Experience** and allow camera access.
+4. Click **Enter Experience** and allow camera access. The **Create a tree for someone** link in the bottom-right corner leads to the memory tree pages.
+
+5. To work on the memory tree pages, pull the two Blob tokens into `.env.local` first (see [Storage](#storage)); without them the `/api/*` calls fail. The landing page works without them.
 
 Browsers only expose the camera in a secure context, so open the app through `localhost` or HTTPS. Loading it over plain HTTP from another device on your network will not get past the camera step.
 
@@ -59,30 +61,76 @@ Browsers only expose the camera in a secure context, so open the app through `lo
 | `npm run typecheck` | Type-check the project in strict mode |
 | `npm test` | Run the unit tests |
 
-The unit tests cover the pure logic in `services/` and `utils/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle distribution and attributes, the spiral and framing math, ornament placement and pointer state. The rendering layer has no tests.
+The unit tests cover the pure logic in `services/`, `utils/` and `server/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle distribution and attributes, the spiral and framing math, ornament placement and pointer state; the tree data model and validation, routing and page access, frame slots and photo frame geometry, upload planning and auto-save; and the API handlers, key hashing, Blob wrappers and the share-card page. Only the Blob SDK and MediaPipe are mocked — everything else runs for real. The rendering layer and `services/composePhotoFrame.ts` (canvas) have no tests and are verified in the browser.
 
 ## Project Structure
 
 ```
-App.tsx                     App state: idle, loading, active or error
+App.tsx                     URL dispatch — no client router, pages switch with window.location: home, /create, /t/<id>, /edit/<id>
+index.tsx                   React root (StrictMode)
+index.html                  HTML shell: Tailwind CDN, Google Fonts, #root
+types.ts                    SharedState: per-frame values the render loop reads from a ref
+metadata.json               Platform metadata (camera permission)
+api/                        Vercel Functions: thin shells that re-export routeApi by HTTP method
+  trees/index.ts            POST /api/trees — create a tree
+  trees/[id].ts             GET /api/trees/:id, PUT /api/trees/:id (edit key required)
+  trees/[id]/photos.ts      POST /api/trees/:id/photos — client upload token
+  tree-page.ts              /t/:id rewrite target: the built index.html with per-tree OG meta
+server/                     API logic shared by Vercel Functions and the Vite dev server, with its tests
+  handlers.ts               All handlers and routeApi, which dispatches by path and method
+  http.ts                   HttpError and JSON response helpers
+  keys.ts                   Tree id / edit key / layout seed generation, key hashing and verification
+  blob.ts                   The two Blob stores: tree data (private) and photos (public)
+  treePage.ts               Renders the share-card HTML for /t/:id
+  devApi.ts                 Vite plugin: serves /api/* locally through routeApi
+  devEnv.ts                 Loads .env* into process.env for the dev server
 components/
-  Scene.tsx                 Scene, lights, reflective floor, post-processing (selective bloom, tone mapping)
+  HomePage.tsx              The gesture-controlled particle tree (landing page); links to /create
+  CreateTree.tsx            /create: creates an empty tree, then redirects to the editor
+  TreePage.tsx              /t/<id> and /edit/<id>: fetches the tree, renders the viewer or the editor
+  TreeStage.tsx             Scene + title + hints + buttons + gesture window + lightbox; viewer and editor variants
+  Scene.tsx                 Canvas, lights, reflective floor, post-processing (selective bloom, tone mapping)
   SceneBoundary.tsx         Error boundary: shows a message instead of a blank page when WebGL is unavailable
-  CameraFraming.tsx         Fits the whole tree into the viewport at any aspect ratio and drives OrbitControls
+  CameraFraming.tsx         Fits the whole tree into the viewport at any aspect ratio, drives OrbitControls, applies the editor's view offset
   TreePoints.tsx            The tree as a 50,000-point GPU particle cloud (static positions, motion in the vertex shader)
-  SpiralLights.tsx          Two golden light ribbons that spiral around the tree
+  SpiralLights.tsx          Golden light ribbons that spiral around the tree
   StarDust.tsx              Three layers of background star dust (far, mid, near)
-  Ornaments.tsx             Seven gifts and 24 ornament balls
+  Ornaments.tsx             28 gifts and 48 ornament balls placed by seed (GLB models from public/models)
   TopStar.tsx               The glowing star on top
+  PhotoFrames.tsx           3D photo frames on the tree: photo + frame PNG composed into a canvas texture
   PointerInteraction.tsx    Press-and-hold input (mouse / touch) that works without a camera
   HandTracker.tsx           Requests the camera and starts the vision service
-  UIOverlay.tsx             Title, start button, status and error messages
+  UIOverlay.tsx             Landing page: title, start button, status and error messages
+  TreeTitle.tsx             Viewer title block: tree name / for / from
+  EditorGreeting.tsx        Editor title block
+  ViewerHint.tsx            Bottom hint on the viewer, fades out after 5 s
+  PhotoViewer.tsx           Lightbox for one photo (portaled to body)
+  FramedPhotoDom.tsx        DOM photo frame: photo + frame PNG overlay, shared by the lightbox and the editor cards
+  EditorPanel.tsx           Editor panel: title / to / from / photos, autosave status
+  PhotoDeck.tsx             Photo card stack in the editor
+  MemoryDialog.tsx          "Photo cards" dialog in preview mode
+  ShareDialog.tsx           View link + private edit link, each with a copy button
+  CopyButton.tsx            Copy to clipboard: navigator.clipboard, falling back to execCommand
+  useAutoSave.ts            Binds createAutoSave to React state
+  FilmGrain.tsx             Faint noise overlay on top of the canvas and UI
 services/
   visionService.ts          MediaPipe HandLandmarker wrapper and detection loop
   handGeometry.ts           Turns hand landmarks into an openness value from 0 to 1
   mediapipeConfig.ts        MediaPipe version and asset URLs
-shaders/                    GLSL sources: simplex noise, tree points, spiral lights, star dust
-utils/                      Pure functions: smoothing, particle distribution and attributes, spiral, framing, ornaments, pointer state
+  treeApi.ts                Client for /api/trees: JSON headers, ApiError, edit key in Authorization
+  autoSave.ts               Debounced, serial autosave; stops on 409, keepalive save on exit
+  editKeyStore.ts           Edit key in localStorage
+  photoCompress.ts          Shrinks photos to JPEG in the browser before upload
+  composePhotoFrame.ts      Composes photo + frame PNG into a canvas texture (no unit tests)
+shaders/                    GLSL sources as exported strings: simplex noise, tree points, spiral lights, star dust
+styles/editor.css           Editor-only styles, all scoped under .editor-root
+utils/                      Pure functions, all unit-tested: particle distribution / attributes / constants, spiral,
+                            framing and view offset, star dust, ornaments, noise, seeded random, smoothing, pointer state;
+                            tree data model and validation, routing and page access, frame slots, photo frame geometry,
+                            upload planning, deck order
+public/frames/              Three Christmas photo frame PNGs
+public/models/              Gift and ornament GLB models
+docs/                       Design docs and plans — git-ignored, not in the repository
 ```
 
 ## How It Works
@@ -98,7 +146,7 @@ If the camera stream is not ready within 10 seconds, the app shows an error with
 
 ## Deploying
 
-`npm run build` produces a static site in `dist/` that can be hosted on any static file server. Serve it over HTTPS, otherwise browsers will not grant camera access.
+`npm run build` produces a static site in `dist/`. On its own it can be hosted on any static file server; serve it over HTTPS, otherwise browsers will not grant camera access.
 
 The memory tree pages (`/create`, `/t/<id>`, `/edit/<id>`) and the `/api/*` routes they call run on Vercel Functions and keep their data in Vercel Blob, so that part only works on Vercel with the storage below set up.
 
