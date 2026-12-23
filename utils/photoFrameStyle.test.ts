@@ -4,11 +4,14 @@ import {
   FRAME_STYLE_NAMES,
   coverCrop,
   framePlaneSize,
+  framePreloadLinks,
+  framePngUrl,
   photoWindowCss,
   pickFrameStyle,
   resolveFrameStyle,
   type FrameStyle,
 } from './photoFrameStyle';
+import { FRAME_STYLES } from './treeData';
 
 const styles = Object.keys(FRAME_SPECS) as FrameStyle[];
 
@@ -125,5 +128,16 @@ describe('photoWindowCss', () => {
     const red = photoWindowCss('christmas_polaroid');
     expect(photoWindowCss('christmas_polaroid_green')).toEqual(red);
     expect(red).toEqual({ left: '9.7222%', top: '6.4815%', width: '80.5556%', height: '80.5556%' });
+  });
+});
+
+describe('framePreloadLinks', () => {
+  it('三款相框各一条 <link>：rel=preload、as=image、href 和 FramedPhotoDom 的 <img> 是同一个 URL、低优先级', () => {
+    const links = framePreloadLinks();
+    expect(links).toHaveLength(FRAME_STYLES.length);
+    // as 必须是 image：Chrome 只把 as=image 的 preload 匹配给后续 <img>；href 必须和 <img src> 一字不差，否则匹配不上、preload 白做
+    for (const style of FRAME_STYLES) {
+      expect(links).toContainEqual({ rel: 'preload', as: 'image', href: framePngUrl(style), fetchPriority: 'low' });
+    }
   });
 });

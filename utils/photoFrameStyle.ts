@@ -1,7 +1,7 @@
 // 记忆照片的相框：三款带透明通道的 PNG 叠在照片上（设计稿在 docs/christmas_photo_frames_complete，几何抄自它的 frame_manifest.json）。
 // 树上的 3D 相框和点开的 DOM 灯箱共用这一份几何和选风格的规则，两边看到的才是同一个相框。
 
-import type { FrameStyle } from './treeData';
+import { FRAME_STYLES, type FrameStyle } from './treeData';
 // FrameStyle 搬去了 treeData（数据模型的字段类型），这里 re-export 保持现有 import 路径不破
 export type { FrameStyle } from './treeData';
 
@@ -46,6 +46,25 @@ export const FRAME_SPECS: Record<FrameStyle, FrameSpec> = {
 /** 相框 PNG 的地址（public/ 下的静态资源） */
 export function framePngUrl(style: FrameStyle): string {
   return `/frames/${FRAME_SPECS[style].png}`;
+}
+
+/** 灯箱 / 展开卡打开前先把相框 PNG preload 一遍的 <link> 属性 */
+export interface FramePreloadLink {
+  rel: 'preload';
+  as: 'image';
+  href: string;
+  fetchPriority: 'low';
+}
+
+/**
+ * 三款相框 PNG 各一条 <link rel=preload as=image>，灯箱 / 展开卡的 <img> 打开时直接复用、不走网络。
+ * 3D 相框用 ImageLoader（cors）加载过的 PNG 复用不了：Chrome 的 memory cache 按 cors / no-cors 分开存，
+ * 而 Vercel 给无 hash 静态文件的是 max-age=0, must-revalidate，不复用就得再发一次 304（手机上几百毫秒，
+ * 照片先出来、相框晚一拍）。preload 过的资源 Chrome 会直接匹配给同 URL 的 <img>，不受 max-age 影响。
+ * 低优先级：不抢 JS / 模型 / 照片的带宽，用户点相框时早已就位
+ */
+export function framePreloadLinks(): FramePreloadLink[] {
+  return FRAME_STYLES.map((style) => ({ rel: 'preload', as: 'image', href: framePngUrl(style), fetchPriority: 'low' }));
 }
 
 /**

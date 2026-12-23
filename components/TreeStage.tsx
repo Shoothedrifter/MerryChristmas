@@ -8,6 +8,7 @@ import { TreeTitle } from './TreeTitle';
 import { EditorGreeting } from './EditorGreeting';
 import { ViewerHint } from './ViewerHint';
 import { PhotoViewer } from './PhotoViewer';
+import { framePreloadLinks } from '../utils/photoFrameStyle';
 import { SharedState } from '../types';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 import type { ViewBounds } from '../utils/framing';
@@ -17,11 +18,14 @@ export type TreeStageVariant = 'viewer' | 'editor';
 export interface TreeStageProps {
   tree: TreeData;
   sharedState: React.MutableRefObject<SharedState>;
-  /** viewer = 看树页（默认）：标题用 TreeTitle、有 Create your own、手势窗固定在视口右下；editor = 编辑页：标题用 EditorGreeting、没 Create your own、预加载相框 PNG、手势窗在舞台内左下 */
+  /** viewer = 看树页（默认）：标题用 TreeTitle、有 Create your own、手势窗固定在视口右下；editor = 编辑页：标题用 EditorGreeting、没 Create your own、把相框 PNG 预加载进 three 的 useLoader 缓存、手势窗在舞台内左下 */
   variant?: TreeStageVariant;
   /** 编辑页桌面端：舞台相对 canvas 的矩形（canvas 铺满视口），相机据此做 view offset 让树留在舞台里 */
   viewBounds?: ViewBounds | null;
 }
+
+// 相框 PNG 的 <link rel=preload>：树数据到手就发，灯箱 / 展开卡的 <img> 打开时直接复用（见 framePreloadLinks 的注释）
+const FRAME_PRELOAD_LINKS = framePreloadLinks();
 
 // 树数据到手后的 3D 舞台：Scene、标题、观看提示、右下角按钮和手势开关。观看和编辑共用，按 variant 分叉
 export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant = 'viewer', viewBounds }) => {
@@ -41,6 +45,10 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
   return (
     // 编辑页高度由 .stage 给（h-full），看树页自己撑满视口（h-screen）
     <div className={`relative w-full ${editor ? 'h-full' : 'h-screen'} bg-black`}>
+      {/* React 19 会把 <link> 提到 <head> 并按 props 去重 */}
+      {FRAME_PRELOAD_LINKS.map((props) => (
+        <link key={props.href} {...props} />
+      ))}
       {/* 编辑页加 stage-canvas：桌面端 CSS 把它 fixed 铺满视口，粒子延伸到面板背后（相机用 viewBounds 把树留在舞台里） */}
       <div className={`absolute inset-0 z-0${editor ? ' stage-canvas' : ''}`}>
         <SceneBoundary>
