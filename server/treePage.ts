@@ -1,6 +1,8 @@
-// /t/:id 的分享卡片：抓构建出来的 index.html，把按树数据现拼的 OG meta 注入 </head> 前。
+// /t/:id 的分享卡片：从函数包读取构建好的 index.html，把树的 OG meta 注入 </head> 前。
 // 静态 index.html 不知道是哪棵树，社交平台抓到的会是空卡片；这里让爬虫拿到带树名 / 祝福 / 首张照片的 HTML。
 // 编辑链接走 /edit/<id>（纯 index.html），不会把这个带 s-maxage 的 HTML 以空树的形态缓存到 CDN。
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { dataStore } from './blob.js';
 import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData.js';
 import { parseShareVersion, treePath, treeSharePath } from '../utils/treeRoute.js';
@@ -43,7 +45,7 @@ export function injectOg(html: string, tags: string): string {
   return html.replace('</head>', `${tags}</head>`);
 }
 
-/** Vercel Functions 入口：?id=<treeId>。查树 + 抓 index.html 任一步失败都回 503 且不缓存 */
+/** Vercel Functions 入口：?id=<treeId>。查树或读取页面失败都回 503 且不缓存。 */
 export async function treePage(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const id = url.searchParams.get('id') ?? '';
@@ -51,9 +53,9 @@ export async function treePage(request: Request): Promise<Response> {
   try {
     // id 格式不对的不查 store，直接当树不存在
     const tree = TREE_ID_PATTERN.test(id) ? ((await dataStore.getTree(id))?.tree ?? null) : null;
-    const res = await fetch(new URL('/index.html', url).href);
-    if (!res.ok) throw new Error(`index.html ${res.status}`);
-    const html = await res.text();
+    // Preview 内部回源也受访问保护，跟随重定向可能得到 HTTP 200 的登录页。
+    // vercel-build 生成入口，includeFiles 将它与本函数一起打包。
+    const html = await readFile(join(process.cwd(), 'dist', 'index.html'), 'utf8');
     const path = shareVersion ? treeSharePath(id, shareVersion) : treePath(id);
     return new Response(injectOg(html, tree ? buildOgTags(tree, new URL(path, url).href) : ''), {
       headers: {

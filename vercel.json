@@ -1,4 +1,7 @@
 {
+  "functions": {
+    "api/tree-page.ts": { "includeFiles": "dist/index.html" }
+  },
   "rewrites": [
     { "source": "/create", "destination": "/index.html" },
     { "source": "/edit/:id", "destination": "/index.html" },
