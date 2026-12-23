@@ -229,7 +229,8 @@
   text-align: right;
 }
 .save-status[data-save-status='error'],
-.save-status[data-save-status='conflict'] {
+.save-status[data-save-status='conflict'],
+.save-status[data-save-status='photo-unavailable'] {
   color: #e6a48d;
 }
 .save-status button {
@@ -839,9 +840,13 @@
   height: 16px;
   flex: none;
 }
-.footer-share:hover {
+.footer-share:hover:not(:disabled) {
   background: #d4bd8a1c;
   border-color: #d1b67f;
+}
+.editor-root .footer-share:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 /* 预览模式下右上角的分享按钮（HTML 上叠 footer-share class，这里的底色覆盖它） */
 .preview-share {
@@ -856,6 +861,17 @@
   border-radius: 6px;
   background: #0d120ee8;
   color: #f0dfbc;
+}
+.preview-share-note {
+  position: fixed;
+  z-index: 9;
+  top: 72px;
+  right: 28px;
+  max-width: min(170px, 45vw);
+  color: #d4c09a;
+  font-size: 13px;
+  line-height: 1.3;
+  text-align: right;
 }
 .preview-card-button {
   position: fixed;
@@ -1190,6 +1206,10 @@
     top: 15px;
     right: 15px;
     padding: 10px 12px;
+  }
+  .preview-share-note {
+    top: 58px;
+    right: 15px;
   }
   .photo-deck {
     margin: 12px 0 8px;

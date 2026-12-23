@@ -11,7 +11,7 @@ import { MemoryDialog } from './MemoryDialog';
 export interface EditorPanelProps {
   tree: TreeData;
   status: SaveStatus;
-  viewUrl: string;
+  viewUrl: string | null;
   editUrl: string;
   /** title / to / from / frames */
   onChange: (patch: Partial<TreeData>) => void;
@@ -106,6 +106,9 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
 
   // 分享对话框的开关；预览模式右上角的 Share 打开的是同一个
   const [shareOpen, setShareOpen] = useState(false);
+  const canShare = viewUrl !== null && !busy;
+  const shareFailed = status === 'error' || status === 'conflict' || status === 'photo-unavailable';
+  const shareHint = busy ? 'Uploading photos…' : shareFailed ? 'Return to the editor to finish saving.' : 'Waiting for changes to save…';
   // 灯箱（Photo cards）：从正在看的那张开始，没在看的就第一张
   const [memoryOpen, setMemoryOpen] = useState(false);
   const memoryStart = Math.max(0, tree.frames.findIndex((f) => f.id === activeId));
@@ -152,7 +155,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
           <header className="panel-header">
             <h2>Your tree</h2>
             {/* 保存状态：Saving… / Saved / Couldn't save + Retry / 另一个窗口编辑过 + Reload */}
-            <div className="save-status" data-save-status={status}>
+            <div className="save-status" role="status" data-save-status={status}>
               {(status === 'pending' || status === 'saving') && 'Saving…'}
               {status === 'saved' && 'Saved'}
               {status === 'error' && (
@@ -171,6 +174,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
                   </button>
                 </>
               )}
+              {status === 'photo-unavailable' && 'A photo in this draft is no longer available. Remove it and upload it again.'}
             </div>
           </header>
 
@@ -255,7 +259,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
         </div>
 
         <footer className="panel-footer">
-          <button type="button" className="footer-share" data-share-open onClick={() => setShareOpen(true)}>
+          <button type="button" className="footer-share" data-share-open disabled={!canShare} onClick={() => setShareOpen(true)}>
             Share
           </button>
           <button ref={previewRef} type="button" className="preview-button" data-preview onClick={onPreview}>
@@ -273,12 +277,13 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
             </svg>
             Back to editor
           </button>
-          <button type="button" className="footer-share preview-share" data-share-open onClick={() => setShareOpen(true)}>
+          <button type="button" className="footer-share preview-share" data-share-open disabled={!canShare} onClick={() => setShareOpen(true)}>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
               <path d="M12 15V3m-4 4 4-4 4 4M5 11v8a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-8" />
             </svg>
             Share
           </button>
+          {!canShare && <span className="preview-share-note" role="status">{shareHint}</span>}
           {tree.frames.length > 0 && (
             <button type="button" className="footer-share preview-card-button" data-open-memory onClick={() => setMemoryOpen(true)}>
               View photo cards
@@ -289,7 +294,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
 
       {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share / 底部 Photo cards 也要能打开它们 */}
       <MemoryDialog frames={tree.frames} startIndex={memoryStart} sizes={sizes} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
-      <ShareDialog viewUrl={viewUrl} editUrl={editUrl} open={shareOpen} onClose={() => setShareOpen(false)} />
+      <ShareDialog viewUrl={viewUrl ?? ''} editUrl={editUrl} open={shareOpen && canShare} onClose={() => setShareOpen(false)} />
     </>
   );
 };

@@ -52,6 +52,27 @@ describe('POST /api/trees', () => {
 });
 
 describe('GET /api/trees/:id', () => {
+  it('带分享版本的匿名请求绕过 CDN，返回刚保存的内容', async () => {
+    const { tree, editKey } = await (await routeApi(post())).json();
+    const path = `/api/trees/${tree.id}`;
+    const saved = await routeApi(req('PUT', path, {
+      headers: { Authorization: `Bearer ${editKey}`, 'If-Match': '"e1"' },
+      body: JSON.stringify({ ...tree, title: 'Saved for sharing' }),
+    }));
+    expect(saved.status).toBe(200);
+    const { tree: savedTree, etag } = await saved.json();
+    const shared = await routeApi(req('GET', `${path}?v=${encodeURIComponent(savedTree.updatedAt)}`));
+    expect(shared.status).toBe(200);
+    expect(shared.headers.get('cache-control')).toBe('no-store');
+    expect(await shared.json()).toMatchObject({ tree: { title: 'Saved for sharing' }, etag });
+  });
+
+  it('无效的分享版本保留匿名缓存策略', async () => {
+    const { tree } = await (await routeApi(post())).json();
+    const r = await routeApi(req('GET', `/api/trees/${tree.id}?v=preview`));
+    expect(r.headers.get('cache-control')).toBe('public, s-maxage=60, stale-while-revalidate=600');
+  });
+
   it('不带 Authorization → 200 { tree, etag }，可被 CDN 缓存一分钟', async () => {
     const { tree } = await (await routeApi(post())).json();
     const r = await routeApi(req('GET', `/api/trees/${tree.id}`));

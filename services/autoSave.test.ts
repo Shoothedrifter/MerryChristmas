@@ -42,6 +42,38 @@ describe('createAutoSave', () => {
     await tick();
     expect(save).toHaveBeenCalledTimes(2); expect(save.mock.calls[1]).toEqual([named('ab'), '"e1"']);
   });
+  it('只有服务器确认最新快照，才发布可分享的保存时间', async () => {
+    let resolveFirst: (result: { tree: TreeData; etag: string }) => void = () => {};
+    const savedAt = '2026-12-23T02:00:00.000Z';
+    const lastEdit = named('latest');
+    const onSaved = vi.fn();
+    save.mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }));
+    save.mockResolvedValueOnce({ tree: { ...lastEdit, updatedAt: savedAt }, etag: '"e2"' });
+    const a = mk({ onSaved });
+    a.treeChanged(named('older'));
+    await tick();
+    a.treeChanged(lastEdit);
+    resolveFirst({ tree: { ...named('older'), updatedAt: '2026-12-23T01:00:00.000Z' }, etag: '"e1"' });
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(statuses).not.toContain('saved');
+    await tick();
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(lastEdit, savedAt);
+    expect(statuses.at(-1)).toBe('saved');
+  });
+
+  it('保存失败保留不可分享状态，重载服务器版本后发布该版本', async () => {
+    const onSaved = vi.fn();
+    save.mockRejectedValueOnce(new ApiError(409, 'etag_mismatch'));
+    const a = mk({ onSaved });
+    a.treeChanged(named('draft'));
+    await tick();
+    expect(onSaved).not.toHaveBeenCalled();
+    const current = { ...named('saved in another tab'), updatedAt: '2026-12-23T03:00:00.000Z' };
+    a.replace(current, '"e3"');
+    expect(onSaved).toHaveBeenCalledExactlyOnceWith(current, current.updatedAt);
+  });
   it('409 → conflict，之后不再自动存；replace 后恢复并能用新 etag 存', async () => {
     save.mockRejectedValueOnce(new ApiError(409, 'etag_mismatch'));
     const a = mk(); a.treeChanged(named('a')); await tick();
@@ -57,6 +89,16 @@ describe('createAutoSave', () => {
     expect(statuses.at(-1)).toBe('error'); await tick(); await tick(); expect(save).toHaveBeenCalledTimes(1);
     a.retry(); await vi.advanceTimersByTimeAsync(0);
     expect(save).toHaveBeenCalledTimes(2); expect(statuses.at(-1)).toBe('saved');
+  });
+
+  it.each(['photo_missing', 'photo_expired'])('草稿引用不可用照片时提示重新上传（%s）', async (code) => {
+    save.mockRejectedValueOnce(new ApiError(422, code));
+    const onSaved = vi.fn();
+    const a = mk({ onSaved });
+    a.treeChanged(named('draft'));
+    await tick();
+    expect(statuses.at(-1)).toBe('photo-unavailable');
+    expect(onSaved).not.toHaveBeenCalled();
   });
   it('离页时取消防抖，只发送一次 keepalive，并保留草稿直至服务器确认', async () => {
     const writeDraft = vi.fn(() => true);

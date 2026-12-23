@@ -43,10 +43,11 @@ export async function createTree(): Promise<CreateTreeResult> {
   return parse(await fetch('/api/trees', { method: 'POST', headers: { 'Content-Type': 'application/json' } }));
 }
 
-/** 带 editKey 时服务端会返回完整树（目前树数据本身不带密钥字段，留着以后扩展） */
-export async function getTree(id: string, editKey?: string): Promise<TreeResult> {
+/** 编辑器和新分享链接都需要读到刚落库的数据。 */
+export async function getTree(id: string, editKey?: string, shareVersion?: string): Promise<TreeResult> {
   const headers: Record<string, string> = editKey ? { Authorization: `Bearer ${editKey}` } : {};
-  return parse(await fetch(`/api/trees/${id}`, { headers }));
+  const query = shareVersion === undefined ? '' : `?v=${encodeURIComponent(shareVersion)}`;
+  return parse(await fetch(`/api/trees/${id}${query}`, { headers }));
 }
 
 /** PUT + If-Match：服务端比对 etag，不一致回 409 etag_mismatch（两处同时编辑） */

@@ -154,6 +154,8 @@ The memory tree pages (`/create`, `/t/<id>`, `/edit/<id>`) and the `/api/*` rout
 
 Create two Blob stores in the Vercel project — `memory-tree-data` (private; tree metadata) and `memory-tree-photos` (public; uploaded photos) — and connect both to the project. Vercel injects the tokens as `DATA_READ_WRITE_TOKEN` / `PHOTOS_READ_WRITE_TOKEN` (the store's prefix replaces `BLOB_` in the default `BLOB_READ_WRITE_TOKEN`), and the server reads exactly those names — see `server/blob.ts` and `.env.example`. A Secret variable's key can't be renamed once created and its value can't be copied out of the Dashboard, so the code follows the Dashboard, not the other way round.
 
+Set `CRON_SECRET` to a random secret of at least 16 characters in the Vercel Production environment to enable the daily photo cleanup. The job conditionally deletes photos that were uploaded at least eight days ago and are no longer linked from a stored tree. Newly added photos must be saved to the tree within seven days of upload. Photos already on a saved tree can still be edited after that window.
+
 For local development: `npx vercel login` → `npx vercel link` → `npx vercel env pull .env.local`. While the stores are connected to Production + Preview only, the tokens are Secrets and come down as `[SENSITIVE]` placeholders. To get real values locally, open the store's **Projects** tab → ⋯ next to the project → *Update Project Connection*, add **Development**, then pull again.
 
 ### Links

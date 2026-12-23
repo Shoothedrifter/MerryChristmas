@@ -3,7 +3,7 @@
 // 编辑链接走 /edit/<id>（纯 index.html），不会把这个带 s-maxage 的 HTML 以空树的形态缓存到 CDN。
 import { dataStore } from './blob.js';
 import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData.js';
-import { treePath } from '../utils/treeRoute.js';
+import { parseShareVersion, treePath, treeSharePath } from '../utils/treeRoute.js';
 
 /** 属性值转义：& 必须最先转，否则后面转出来的 &amp; 又会被当成 & 再转一次 */
 export function escapeHtmlAttr(s: string): string {
@@ -47,14 +47,19 @@ export function injectOg(html: string, tags: string): string {
 export async function treePage(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const id = url.searchParams.get('id') ?? '';
+  const shareVersion = parseShareVersion(url.search);
   try {
     // id 格式不对的不查 store，直接当树不存在
     const tree = TREE_ID_PATTERN.test(id) ? ((await dataStore.getTree(id))?.tree ?? null) : null;
     const res = await fetch(new URL('/index.html', url).href);
     if (!res.ok) throw new Error(`index.html ${res.status}`);
     const html = await res.text();
-    return new Response(injectOg(html, tree ? buildOgTags(tree, new URL(treePath(id), url).href) : ''), {
-      headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' },
+    const path = shareVersion ? treeSharePath(id, shareVersion) : treePath(id);
+    return new Response(injectOg(html, tree ? buildOgTags(tree, new URL(path, url).href) : ''), {
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': shareVersion ? 'no-store' : 'public, s-maxage=3600, stale-while-revalidate=86400',
+      },
     });
   } catch {
     return new Response('Something went wrong loading the page. Please try again in a moment.', {

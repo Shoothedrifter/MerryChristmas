@@ -3,5 +3,8 @@
     { "source": "/create", "destination": "/index.html" },
     { "source": "/edit/:id", "destination": "/index.html" },
     { "source": "/t/:id", "destination": "/api/tree-page?id=:id" }
+  ],
+  "crons": [
+    { "path": "/api/cron/cleanup-photos", "schedule": "0 4 * * *" }
   ]
 }

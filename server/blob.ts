@@ -1,6 +1,6 @@
 // 两个 Blob store 的薄封装：树数据（private，按 trees/<id>.json 存）和照片（public）。
 // 读写 token 只在服务端有；客户端上传走 handleUpload，不直接碰 token。
-import { BlobPreconditionFailedError, del, get, put } from '@vercel/blob';
+import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, list, put } from '@vercel/blob';
 import type { StoredTree } from '../utils/treeData.js';
 import { HttpError } from './http.js';
 
@@ -16,17 +16,23 @@ export function requireBlobTokens(): { data: string; photos: string } {
   return { data, photos };
 }
 
+const PHOTO_CLEANUP_CURSOR = 'maintenance/photo-cleanup-cursor.json';
+
+async function readDataBlob(pathname: string): Promise<{ data: unknown; etag: string } | null> {
+  const { data: token } = requireBlobTokens();
+  const result = await get(pathname, { access: 'private', token, useCache: false });
+  if (!result) return null;
+  // 没有传 ifNoneMatch，若 SDK 意外回了 304，按读取失败处理。
+  if (result.statusCode === 304) throw new Error('blob get returned 304 without ifNoneMatch');
+  const data: unknown = JSON.parse(await new Response(result.stream).text());
+  return { data, etag: result.blob.etag };
+}
+
 export const dataStore = {
   /** 读 trees/<id>.json；useCache: false 绕过 CDN，保证保存后立刻读到新内容 */
   async getTree(id: string): Promise<{ tree: StoredTree; etag: string } | null> {
-    const { data } = requireBlobTokens();
-    const result = await get(`trees/${id}.json`, { access: 'private', token: data, useCache: false });
-    if (!result) return null;
-    // 只有传了 ifNoneMatch 才可能拿到 304，这里没传；真遇到说明 SDK 行为变了，宁可报错也别当成树不存在
-    if (result.statusCode === 304) throw new Error('blob get returned 304 without ifNoneMatch');
-    // stream 是 web ReadableStream，本身没有 text()，借 Response 读成字符串
-    const tree = JSON.parse(await new Response(result.stream).text()) as StoredTree;
-    return { tree, etag: result.blob.etag };
+    const result = await readDataBlob(`trees/${id}.json`);
+    return result && { tree: result.data as StoredTree, etag: result.etag };
   },
 
   /** 写 trees/<id>.json；ifMatch 是上次读到的 etag，不匹配时 SDK 抛 BlobPreconditionFailedError → 409 */
@@ -47,6 +53,17 @@ export const dataStore = {
       throw e;
     }
   },
+
+  async getPhotoCleanupCursor(): Promise<string | undefined> {
+    const result = await readDataBlob(PHOTO_CLEANUP_CURSOR);
+    return typeof result?.data === 'string' && result.data ? result.data : undefined;
+  },
+
+  async setPhotoCleanupCursor(cursor: string | null): Promise<void> {
+    await put(PHOTO_CLEANUP_CURSOR, JSON.stringify(cursor), {
+      access: 'private', token: requireBlobTokens().data, allowOverwrite: true, contentType: 'application/json',
+    });
+  },
 };
 
 export const photoStore = {
@@ -54,7 +71,24 @@ export const photoStore = {
   token(): string {
     return requireBlobTokens().photos;
   },
-  del(urls: string[]): Promise<void> {
-    return del(urls, { token: requireBlobTokens().photos });
+  async head(pathname: string) {
+    try {
+      return await head(pathname, { token: requireBlobTokens().photos });
+    } catch (error) {
+      if (error instanceof BlobNotFoundError) return null;
+      throw error;
+    }
+  },
+  list(cursor: string | undefined, limit: number) {
+    return list({ prefix: 'photos/', limit, cursor, token: requireBlobTokens().photos });
+  },
+  async deleteIfUnchanged(url: string, etag: string): Promise<boolean> {
+    try {
+      await del(url, { token: requireBlobTokens().photos, ifMatch: etag });
+      return true;
+    } catch (error) {
+      if (error instanceof BlobPreconditionFailedError) return false;
+      throw error;
+    }
   },
 };

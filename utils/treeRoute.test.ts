@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, resolveTreePageAccess, treeEditPath, treePath } from './treeRoute';
+import { parseRoute, parseShareVersion, resolveTreePageAccess, treeEditPath, treePath, treeSharePath } from './treeRoute';
 
 describe('parseRoute', () => {
   it('/ 和未知路径 → home', () => {
@@ -38,6 +38,24 @@ describe('treePath / treeEditPath', () => {
   it('观看链接和编辑链接的形状', () => {
     expect(treePath('abc')).toBe('/t/abc');
     expect(treeEditPath('abc', 'a+b=')).toBe('/edit/abc#k=a%2Bb%3D');
+  });
+});
+
+describe('观看链接的保存版本', () => {
+  it('用服务器保存时间生成可区分的分享链接，原观看路由仍然可解析', () => {
+    const savedAt = '2026-12-23T10:20:30.456Z';
+    const path = treeSharePath('abc', savedAt);
+    expect(path).toBe('/t/abc?v=2026-12-23T10%3A20%3A30.456Z');
+    expect(treeSharePath('abc', '2026-12-23T10:20:30.457Z')).not.toBe(path);
+    const url = new URL(path, 'https://merry.example');
+    expect(parseRoute(url.pathname, url.hash)).toEqual({ kind: 'tree', id: 'abc' });
+    expect(parseShareVersion(url.search)).toBe(savedAt);
+  });
+
+  it('仅接受服务器生成的规范时间戳', () => {
+    for (const query of ['', '?source=card', '?v=', '?v=latest', '?v=2026-12-23T10:20:30Z', '?v=2026-02-30T10:20:30.456Z']) {
+      expect(parseShareVersion(query)).toBeUndefined();
+    }
   });
 });
 

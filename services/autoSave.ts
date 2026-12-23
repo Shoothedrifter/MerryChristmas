@@ -4,7 +4,7 @@ import { ApiError } from './treeApi';
 import { validateTreeData } from '../utils/treeData';
 import type { TreeData } from '../utils/treeData';
 
-export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict';
+export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict' | 'photo-unavailable';
 export const AUTOSAVE_DELAY_MS = 800;
 
 export interface AutoSaveDraft {
@@ -16,6 +16,7 @@ export interface AutoSaveDraft {
 export interface AutoSaveDeps {
   save: (tree: TreeData, etag: string, options?: { keepalive?: boolean }) => Promise<{ tree: TreeData; etag: string }>;
   onStatus: (status: SaveStatus) => void;
+  onSaved?: (snapshot: TreeData, updatedAt: string) => void;
   draft?: AutoSaveDraft;
   writeDraft?: (draft: AutoSaveDraft) => boolean;
   clearDraft?: () => void;
@@ -96,9 +97,13 @@ export function createAutoSave(initialTree: TreeData, initialEtag: string, deps:
       saved = snapshot;
       etag = res.etag;
       submitted = undefined;
-      if (latest === saved) clearDraft();
-      else if (trackingDraft) persistDraft();
-      deps.onStatus('saved');
+      if (latest === saved) {
+        clearDraft();
+        deps.onSaved?.(snapshot, res.tree.updatedAt);
+        deps.onStatus('saved');
+      } else if (trackingDraft) {
+        persistDraft();
+      }
       ok = true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -107,6 +112,8 @@ export function createAutoSave(initialTree: TreeData, initialEtag: string, deps:
         if (trackingDraft) persistDraft();
         conflicted = true;
         deps.onStatus('conflict');
+      } else if (e instanceof ApiError && (e.code === 'photo_missing' || e.code === 'photo_expired')) {
+        deps.onStatus('photo-unavailable');
       } else {
         deps.onStatus('error');
       }
@@ -141,6 +148,7 @@ export function createAutoSave(initialTree: TreeData, initialEtag: string, deps:
       submitted = undefined;
       conflicted = false;
       clearDraft();
+      deps.onSaved?.(tree, tree.updatedAt);
       deps.onStatus('idle');
     },
     flush() {

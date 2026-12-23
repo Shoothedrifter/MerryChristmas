@@ -26,6 +26,13 @@ describe('treeApi', () => {
     await getTree(tree.id, 'secret');
     expect(new Headers(lastCall()[1].headers).get('authorization')).toBe('Bearer secret');
   });
+  it('分享链接带版本时，读树请求也使用同一个版本参数', async () => {
+    vi.stubGlobal('fetch', respond(200, { tree, etag: '"e1"' }));
+    const version = '2026-12-23T00:00:01.000Z';
+    await getTree(tree.id, undefined, version);
+    expect(lastCall()[0]).toBe(`/api/trees/${tree.id}?v=2026-12-23T00%3A00%3A01.000Z`);
+    expect(new Headers(lastCall()[1].headers).has('authorization')).toBe(false);
+  });
   it('saveTree → PUT，Authorization + If-Match + JSON；keepalive 透传', async () => {
     vi.stubGlobal('fetch', respond(200, { tree: { ...tree, title: 'x' }, etag: '"e2"' }));
     const r = await saveTree(tree, '"e1"', 'secret');

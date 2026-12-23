@@ -2,9 +2,11 @@
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData.js';
+import { parseShareVersion } from '../utils/treeRoute.js';
 import { dataStore, photoStore } from './blob.js';
 import { HttpError, json } from './http.js';
 import { generateEditKey, generateSeed, generateTreeId, hashEditKey, verifyEditKey } from './keys.js';
+import { cleanupOrphanPhotos, requireAvailableNewPhotos } from './photoCleanup.js';
 
 /** 写操作必须同源：没有 Origin 或 Origin 和请求自己的 host 不一致都拒掉，挡掉跨站表单 / fetch */
 export function requireSameOrigin(request: Request): void {
@@ -47,11 +49,12 @@ export async function createTree(request: Request): Promise<Response> {
   return json(201, { tree: toPublicTree(stored), editKey }, { 'Cache-Control': 'no-store' });
 }
 
-/** GET /api/trees/:id：公开树数据；带了 Authorization 就 no-store，否则让 CDN 缓存一分钟 */
+/** GET /api/trees/:id：版本化分享链接和编辑请求读当前数据，基础观看链接可使用 CDN。 */
 export async function getTree(request: Request, id: string): Promise<Response> {
   const { tree, etag } = await loadTreeOr404(id);
+  const fresh = bearerToken(request) || parseShareVersion(new URL(request.url).search);
   return json(200, { tree: toPublicTree(tree), etag }, {
-    'Cache-Control': bearerToken(request) ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=600',
+    'Cache-Control': fresh ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=600',
   });
 }
 
@@ -76,21 +79,16 @@ export async function saveTree(request: Request, id: string): Promise<Response> 
   }
   const data = validateTreeData(body);
   if (data === null || data.id !== id) throw new HttpError(400, 'invalid_tree');
+  await requireAvailableNewPhotos(current.frames, data.frames);
 
   // createdAt 和 editKeyHash 以库里的为准，客户端改不了
-  const next: StoredTree = { ...data, createdAt: current.createdAt, updatedAt: new Date().toISOString(), editKeyHash: current.editKeyHash };
+  // 分享链接用 updatedAt 标记版本，连着保存或跨实例时钟回拨也要生成新版本。
+  const afterPrevious = new Date(Date.parse(current.updatedAt) + 1).getTime();
+  const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(afterPrevious) ? afterPrevious : 0)).toISOString();
+  const next: StoredTree = { ...data, createdAt: current.createdAt, updatedAt, editKeyHash: current.editKeyHash };
 
-  // 先存树再删被换掉的照片：反过来（先删后存）一旦存失败（并发 409 / Blob 故障），库里的树还指着已经删掉的 blob。
-  // 删失败不算保存失败，只是多留几个孤儿 blob
+  // 未挂树的照片统一延时回收，避免保存结束时误删另一窗口刚重新挂上的照片。
   const { etag: newEtag } = await dataStore.putTree(next, etag);
-  const stale = current.frames.map((f) => f.photoUrl).filter((u) => !next.frames.some((f) => f.photoUrl === u));
-  if (stale.length > 0) {
-    try {
-      await photoStore.del(stale);
-    } catch (e) {
-      console.error(e);
-    }
-  }
 
   return json(200, { tree: toPublicTree(next), etag: newEtag }, { 'Cache-Control': 'no-store' });
 }
@@ -137,6 +135,10 @@ export async function requestPhotoUpload(request: Request, id: string): Promise<
 export async function routeApi(request: Request): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
+    if (pathname === '/api/cron/cleanup-photos') {
+      if (request.method === 'GET') return await cleanupOrphanPhotos(request);
+      throw new HttpError(405, 'method_not_allowed');
+    }
     const m = /^\/api\/trees(?:\/([A-Za-z0-9_-]+))?(\/photos)?$/.exec(pathname);
     if (!m) throw new HttpError(404, 'not_found');
     const [, id, photos] = m;

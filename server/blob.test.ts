@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoredTree } from '../utils/treeData';
 
-// 只 mock 三个函数，BlobPreconditionFailedError 留真身——putTree 里靠 instanceof 认它
+// 保留 SDK 的异常类型，Blob wrapper 依赖 instanceof 判断失败原因。
 vi.mock('@vercel/blob', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@vercel/blob')>()),
-  get: vi.fn(), put: vi.fn(), del: vi.fn(),
+  get: vi.fn(), put: vi.fn(), del: vi.fn(), head: vi.fn(), list: vi.fn(),
 }));
 
-import { BlobPreconditionFailedError, del, get, put } from '@vercel/blob';
+import { BlobNotFoundError, BlobPreconditionFailedError, del, get, head, list, put } from '@vercel/blob';
 import { HttpError } from './http';
 import { dataStore, photoStore, requireBlobTokens } from './blob';
 
@@ -27,6 +27,8 @@ afterEach(() => {
   vi.mocked(get).mockReset();
   vi.mocked(put).mockReset();
   vi.mocked(del).mockReset();
+  vi.mocked(head).mockReset();
+  vi.mocked(list).mockReset();
 });
 
 describe('server/blob.ts', () => {
@@ -63,9 +65,26 @@ describe('server/blob.ts', () => {
     expect(e.code).toBe('blob_not_configured');
     expect(caught(() => photoStore.token()).code).toBe('blob_not_configured');
   });
-  it('photoStore：token() 给 handleUpload 用；del 传 photos token', async () => {
+  it('photoStore：用同一个 photos token 按相对路径读、限定前缀分页，并用 ETag 条件删除', async () => {
     expect(photoStore.token()).toBe('tok-photos');
-    await photoStore.del(['u1', 'u2']);
-    expect(del).toHaveBeenCalledWith(['u1', 'u2'], { token: 'tok-photos' });
+    vi.mocked(head).mockRejectedValue(new BlobNotFoundError());
+    expect(await photoStore.head('photos/a.jpg')).toBeNull();
+    expect(head).toHaveBeenCalledExactlyOnceWith('photos/a.jpg', { token: 'tok-photos' });
+    await photoStore.list('next', 50);
+    expect(list).toHaveBeenCalledExactlyOnceWith({ prefix: 'photos/', limit: 50, cursor: 'next', token: 'tok-photos' });
+    expect(await photoStore.deleteIfUnchanged('u1', '"old"')).toBe(true);
+    expect(del).toHaveBeenCalledExactlyOnceWith('u1', { token: 'tok-photos', ifMatch: '"old"' });
+    vi.mocked(del).mockRejectedValueOnce(new BlobPreconditionFailedError());
+    expect(await photoStore.deleteIfUnchanged('u1', '"old"')).toBe(false);
+  });
+  it('清理游标保存在私有数据 store，读取时绕过 CDN', async () => {
+    const path = 'maintenance/photo-cleanup-cursor.json';
+    vi.mocked(get).mockResolvedValue({ blob: { etag: '"e1"' }, stream: new Blob(['"cursor"']).stream() } as never);
+    expect(await dataStore.getPhotoCleanupCursor()).toBe('cursor');
+    expect(get).toHaveBeenCalledExactlyOnceWith(path, { access: 'private', token: 'tok-data', useCache: false });
+    await dataStore.setPhotoCleanupCursor(null);
+    expect(put).toHaveBeenCalledExactlyOnceWith(path, 'null', {
+      access: 'private', token: 'tok-data', allowOverwrite: true, contentType: 'application/json',
+    });
   });
 });

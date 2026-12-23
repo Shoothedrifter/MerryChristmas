@@ -12,7 +12,7 @@ const photo = (frameId: string) => `https://s.public.blob.vercel-storage.com/pho
 const page = (id = 'AbCdEfGhIjKl') => new Request(`https://merry.example/api/tree-page?id=${id}`);
 const fetchTemplate = () => vi.fn(async () => new Response(TEMPLATE, { status: 200, headers: { 'Content-Type': 'text/html' } }));
 
-beforeEach(() => { fake.getTree.mockImplementation(async () => (fake.tree ? { tree: fake.tree, etag: '"e1"' } : null)); });
+beforeEach(() => { fake.getTree.mockReset().mockImplementation(async () => (fake.tree ? { tree: fake.tree, etag: '"e1"' } : null)); });
 afterEach(() => { vi.unstubAllGlobals(); fake.tree = null; });
 
 describe('纯函数', () => {
@@ -35,6 +35,18 @@ describe('纯函数', () => {
 });
 
 describe('treePage', () => {
+  it('版本化分享卡片绕过 CDN，注入当前树内容和带版本的 og:url', async () => {
+    vi.stubGlobal('fetch', fetchTemplate());
+    fake.tree = { ...base, title: 'Updated tree', frames: [{ id: 'frame001', slot: 0, photoUrl: photo('frame001'), message: '' }] };
+    const request = `https://merry.example/api/tree-page?id=${base.id}&v=2026-12-17T00%3A00%3A00.000Z`;
+    const r = await treePage(new Request(request));
+    expect(r.headers.get('cache-control')).toBe('no-store');
+    const html = await r.text();
+    expect(html).toContain('<meta property="og:title" content="Updated tree">');
+    expect(html).toContain(`<meta property="og:image" content="${photo('frame001')}">`);
+    expect(html).toContain(`<meta property="og:url" content="https://merry.example/t/${base.id}?v=2026-12-17T00%3A00%3A00.000Z">`);
+  });
+
   it('树不存在 / id 格式不对 → 原样返回 index.html', async () => {
     const fetchMock = fetchTemplate();
     vi.stubGlobal('fetch', fetchMock);

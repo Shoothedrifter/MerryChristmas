@@ -5,7 +5,7 @@ import { PhotoDecodeError, compressPhoto } from '../services/photoCompress';
 import { applySlots } from '../utils/frameSlots';
 import { generateFrameId } from '../utils/treeData';
 import { planUpload, type UploadReport } from '../utils/photoUpload';
-import { treeEditPath, treePath, resolveTreePageAccess } from '../utils/treeRoute';
+import { parseShareVersion, resolveTreePageAccess, treeEditPath, treeSharePath } from '../utils/treeRoute';
 import type { TreePageAccess, TreeRoute } from '../utils/treeRoute';
 import { relativeBounds } from '../utils/framing';
 import type { ViewBounds } from '../utils/framing';
@@ -141,7 +141,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
         <EditorPanel
           tree={auto.tree}
           status={auto.status}
-          viewUrl={window.location.origin + treePath(id)}
+          viewUrl={auto.savedAt === null ? null : window.location.origin + treeSharePath(id, auto.savedAt)}
           editUrl={window.location.origin + treeEditPath(id, editKey)}
           onChange={auto.update}
           onRetry={auto.retry}
@@ -176,6 +176,7 @@ export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash })
   });
   // 取树数据时带的 Bearer：编辑器的是编辑密钥；观看页的只是这个浏览器存过密钥，让服务端回 no-store 绕过 CDN，不代表能编辑
   const fetchKey = access.render === 'editor' ? access.editKey : access.fetchKey;
+  const shareVersion = mode === 'viewer' ? parseShareVersion(window.location.search) : undefined;
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // 开场动画：粒子从完全散开（1）聚合成树（0）。ExpansionDriver 每帧把 expansion 往 targetExpansion 阻尼
@@ -183,7 +184,7 @@ export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash })
 
   useEffect(() => {
     let cancelled = false;
-    getTree(id, fetchKey ?? undefined).then(
+    getTree(id, fetchKey ?? undefined, shareVersion).then(
       (r) => {
         if (!cancelled) setState({ status: 'ready', tree: r.tree, etag: r.etag });
       },
@@ -196,7 +197,7 @@ export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash })
     return () => {
       cancelled = true;
     };
-  }, [id, fetchKey, attempt]);
+  }, [id, fetchKey, shareVersion, attempt]);
 
   if (state.status === 'ready') {
     return access.render === 'editor' ? (

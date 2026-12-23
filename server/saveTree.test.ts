@@ -9,6 +9,9 @@ const fake = vi.hoisted(() => {
     map,
     getTree: vi.fn(async (id: string) => map.get(id) ?? null),
     putTree: vi.fn(async (tree: StoredTree) => { const etag = `"e${++n}"`; map.set(tree.id, { tree, etag }); return { etag }; }),
+    head: vi.fn(async (pathname: string): Promise<{ pathname: string; url: string; uploadedAt: Date } | null> => ({
+      pathname, url: `https://s.public.blob.vercel-storage.com/${pathname}`, uploadedAt: new Date(),
+    })),
     del: vi.fn(async (_urls: string[]) => {}),
     // etag 计数也要归零，否则上一个用例建过树后，这个用例的第一棵树就是 "e2"
     reset: () => { map.clear(); n = 0; },
@@ -16,7 +19,7 @@ const fake = vi.hoisted(() => {
 });
 vi.mock('./blob', () => ({
   dataStore: { getTree: fake.getTree, putTree: fake.putTree },
-  photoStore: { token: () => 'tok-photos', del: fake.del },
+  photoStore: { token: () => 'tok-photos', head: fake.head, del: fake.del },
 }));
 
 import { routeApi } from './handlers';
@@ -39,6 +42,9 @@ const save = (tree: TreeData, editKey: string, ifMatch?: string) => {
 const emptyTree = (id: string): TreeData => ({
   version: 1, id, seed: 1, title: '', to: '', from: '',
   createdAt: '2026-12-17T00:00:00.000Z', updatedAt: '2026-12-17T00:00:00.000Z', frames: [],
+});
+const photoFrame = (treeId: string, id = 'frameA01', slot = 0) => ({
+  id, slot, photoUrl: `https://s.public.blob.vercel-storage.com/photos/${treeId}/${id}.jpg`, message: '',
 });
 
 describe('PUT /api/trees/:id', () => {
@@ -104,6 +110,14 @@ describe('PUT /api/trees/:id', () => {
     expect(fake.map.get(tree.id)!.tree.editKeyHash).toBe(before.editKeyHash);
     expect(fake.map.get(tree.id)!.tree.createdAt).toBe(before.createdAt);
   });
+  it('保存版本严格递增，即使当前时钟落后于上一版', async () => {
+    const { tree, editKey } = await created();
+    const previous = Date.now() + 60_000;
+    fake.map.get(tree.id)!.tree.updatedAt = new Date(previous).toISOString();
+    const saved = await save({ ...tree, title: 'Next version' }, editKey);
+    expect(saved.status).toBe(200);
+    expect(Date.parse((await saved.json()).tree.updatedAt)).toBe(previous + 1);
+  });
   it('frames 里的 frame 字段存进去、GET 回来还在；不带 frame 的 body 存进去也不带', async () => {
     const { tree, editKey } = await created();
     const url = (f: string) => `https://s.public.blob.vercel-storage.com/photos/${tree.id}/${f}.jpg`;
@@ -117,7 +131,7 @@ describe('PUT /api/trees/:id', () => {
     expect(r2.status).toBe(200);
     expect('frame' in (await r2.json()).tree.frames[0]).toBe(false);
   });
-  it('不再被引用的旧照片收到 del，仍在的没有；del 失败不影响保存', async () => {
+  it('删除相框后先保存树，照片留给定时任务回收，避免其他编辑中的照片被立即删掉', async () => {
     const { tree, editKey } = await created();
     const url = (f: string) => `https://s.public.blob.vercel-storage.com/photos/${tree.id}/${f}.jpg`;
     const fr = (id: string, slot: number, photoUrl: string) => ({ id, slot, photoUrl, message: '' });
@@ -125,11 +139,38 @@ describe('PUT /api/trees/:id', () => {
     const t1 = (await r1.json()) as { tree: TreeData; etag: string };
     const r2 = await save({ ...t1.tree, frames: [fr('frameB02', 0, url('frameB02')), fr('frameC03', 11, url('frameC03'))] }, editKey, t1.etag);
     const t2 = (await r2.json()) as { tree: TreeData; etag: string };
-    expect(fake.del).toHaveBeenCalledTimes(1);
-    expect(fake.del).toHaveBeenCalledWith([url('frameA01')]);
-    fake.del.mockRejectedValueOnce(new Error('blob down'));
+    expect(fake.del).not.toHaveBeenCalled();
     const r3 = await save({ ...t2.tree, frames: [] }, editKey, t2.etag);
     expect(r3.status).toBe(200);
+  });
+  it('新照片通过本 store 的相对路径查询，旧引用仍可保存，URL 参数不影响对象归属', async () => {
+    const { tree, editKey } = await created();
+    const frame = photoFrame(tree.id);
+    expect((await save({ ...tree, frames: [frame] }, editKey)).status).toBe(200);
+    expect(fake.head).toHaveBeenCalledExactlyOnceWith(`photos/${tree.id}/${frame.id}.jpg`);
+
+    fake.head.mockClear();
+    const changed = { ...frame, photoUrl: `${frame.photoUrl}?x=1`, message: 'Updated note' };
+    expect((await save({ ...tree, frames: [changed] }, editKey)).status).toBe(200);
+    expect(fake.head).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['对象不存在', 0, 'photo_missing'],
+    ['上传超过七天，接近清理时间', 8, 'photo_expired'],
+    ['URL 与本 store 对象不一致', -1, 'photo_missing'],
+  ])('%s → 422，树仍然为空', async (_why, age, code) => {
+    const { tree, editKey } = await created();
+    const frame = photoFrame(tree.id);
+    const metadata = {
+      pathname: `photos/${tree.id}/${frame.id}.jpg`,
+      url: age === -1 ? frame.photoUrl.replace('https://s.', 'https://other.') : frame.photoUrl,
+      uploadedAt: new Date(Date.now() - age * 86_400_000),
+    };
+    fake.head.mockResolvedValueOnce(age === 0 ? null : metadata);
+    const response = await save({ ...tree, frames: [frame] }, editKey);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: code });
+    expect(fake.map.get(tree.id)?.tree.frames).toEqual([]);
   });
   it.each([
     ['并发：etag 前置条件在 putTree 里才不成立', () => new HttpError(409, 'etag_mismatch'), 409],

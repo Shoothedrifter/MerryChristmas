@@ -31,9 +31,21 @@ export function parseRoute(pathname: string, hash: string): Route {
   return { kind: 'home' };
 }
 
-/** 观看链接（发给朋友的） */
+/** 观看页的基础路径 */
 export function treePath(id: string): string {
   return `/t/${id}`;
+}
+
+/** 分享时用已保存的版本区分链接，避免收件人命中前一版分享卡片。 */
+export function treeSharePath(id: string, savedAt: string): string {
+  return `${treePath(id)}?v=${encodeURIComponent(savedAt)}`;
+}
+
+export function parseShareVersion(search: string): string | undefined {
+  const value = new URLSearchParams(search).get('v');
+  if (!value) return undefined;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value ? value : undefined;
 }
 
 /** 编辑链接（只能自己留着） */
