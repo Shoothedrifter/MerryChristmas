@@ -10,6 +10,14 @@ if (!rootElement) {
 const root = ReactDOM.createRoot(rootElement);
 root.render(
   <React.StrictMode>
-    <App />
+    <React.Suspense
+      fallback={
+        <div className="flex h-screen items-center justify-center bg-black text-xs uppercase tracking-widest text-yellow-600" role="status">
+          Loading…
+        </div>
+      }
+    >
+      <App />
+    </React.Suspense>
   </React.StrictMode>
 );
