@@ -33,3 +33,71 @@ export function computeFraming(
   const targetY = centerY + (safe.top - safe.bottom) * distance * tanHalf;
   return { distance, targetY, cameraY: targetY };
 }
+
+// ---------- canvas 铺满视口时的投影平移（编辑页桌面端）----------
+// canvas 比树要显示的区域大（铺满视口、面板浮在右侧）时，树的构图仍按那块区域算，再用 view offset 把投影中心平移过去。
+// 这样树在舞台里的位置、大小和"canvas 只有舞台那么大"时完全一样，canvas 多出来的部分照样画粒子。
+
+// 目标显示区域在 canvas 里的位置和尺寸（CSS 像素，原点在 canvas 左上）
+export interface ViewBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+// 和 PerspectiveCamera.setViewOffset 的六个参数同名同序，外加一个 zoom
+export interface ViewOffset {
+  fullWidth: number;
+  fullHeight: number;
+  offsetX: number;
+  offsetY: number;
+  width: number;
+  height: number;
+  // 赋给 PerspectiveCamera.zoom：舞台高 / canvas 高。全屏 canvas 的视锥如果不缩，每像素的视野比"舞台自己是一块 canvas"时大，
+  // 树在舞台里就会放大 canvas 高 / 舞台高 倍；按这个 zoom 缩回去，每像素的视野就一样了（x 方向靠 aspect = W/H 自动等比）
+  zoom: number;
+}
+
+// 两个 rect 都只要 DOMRect 的四个字段，方便测试传普通对象
+interface RectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+// target 相对 canvas 的矩形：DOMRect 都是视口坐标，减掉 canvas 自己的偏移即可
+export function relativeBounds(target: RectLike, canvas: RectLike): ViewBounds {
+  return { x: target.left - canvas.left, y: target.top - canvas.top, width: target.width, height: target.height };
+}
+
+// 四边和 canvas 的差都小于这个值就当作"就是整块 canvas"，不做平移（手机端 canvas = .stage、看树页、首页都是这种）
+const VIEW_BOUNDS_EPS = 0.5;
+
+// 把"树要显示在 canvas 里的哪块区域"换算成 setViewOffset 的参数 + zoom，让树在这块区域里的像素级构图
+//（位置、大小、透视感）和"这块区域自己就是整个 canvas、fov 不变"时完全一样，canvas 多出来的部分照样画粒子。
+// 不裁子窗口只平移：width / height 等于 fullWidth / fullHeight。
+// 符号的来历：three 的 updateProjectionMatrix 里 left += offsetX * width / fullWidth、top -= offsetY * height / fullHeight，
+// offsetX 为正 → 视锥往右看 → 固定的世界点在屏幕上往左。所以要让 target 落在 canvas 坐标 (cx, cy)，offsetX = W/2 − cx、offsetY = H/2 − cy。
+// bounds 为空、或覆盖整块 canvas 时返回 null，调用方据此 clearViewOffset、zoom = 1。
+export function computeViewOffset(canvasW: number, canvasH: number, bounds: ViewBounds | null | undefined): ViewOffset | null {
+  if (!bounds) return null;
+  const wholeCanvas =
+    Math.abs(bounds.x) < VIEW_BOUNDS_EPS &&
+    Math.abs(bounds.y) < VIEW_BOUNDS_EPS &&
+    Math.abs(bounds.width - canvasW) < VIEW_BOUNDS_EPS &&
+    Math.abs(bounds.height - canvasH) < VIEW_BOUNDS_EPS;
+  if (wholeCanvas) return null;
+  const cx = bounds.x + bounds.width / 2;
+  const cy = bounds.y + bounds.height / 2;
+  return {
+    fullWidth: canvasW,
+    fullHeight: canvasH,
+    offsetX: canvasW / 2 - cx,
+    offsetY: canvasH / 2 - cy,
+    width: canvasW,
+    height: canvasH,
+    zoom: bounds.height / canvasH,
+  };
+}
