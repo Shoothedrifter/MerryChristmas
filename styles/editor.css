@@ -73,6 +73,16 @@
   isolation: isolate;
 }
 
+/* 桌面端把 Scene 的 canvas 铺满视口，散开的粒子延伸到面板背后；手机端（下面的 max-width: 850px）面板在舞台下方整页滚动，canvas 留在 .stage 里。
+   特异性 (0,2,0) 压过 Tailwind CDN 的 .absolute。.stage 的 overflow:hidden 不裁 fixed 后代（它的 containing block 是视口、.stage 没有 transform），
+   但 .stage 的 isolation:isolate 仍是它的 stacking context，整块 canvas 还是排在 .panel 之下——面板像一块烟色玻璃浮在星空上。 */
+@media (min-width: 851px) {
+  .editor-root .stage-canvas {
+    position: fixed;
+    inset: 0;
+  }
+}
+
 /* ---------- 舞台上的标题 / 署名 ---------- */
 .greeting {
   position: absolute;

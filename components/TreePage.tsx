@@ -6,6 +6,8 @@ import { applySlots } from '../utils/frameSlots';
 import { generateFrameId } from '../utils/treeData';
 import { planUpload, type UploadReport } from '../utils/photoUpload';
 import { treeEditPath, treePath } from '../utils/treeRoute';
+import { relativeBounds } from '../utils/framing';
+import type { ViewBounds } from '../utils/framing';
 import type { TreeData } from '../utils/treeData';
 import type { FrameStyle } from '../utils/photoFrameStyle';
 import { SharedState } from '../types';
@@ -30,6 +32,38 @@ type LoadState =
 const Centered: React.FC<React.PropsWithChildren> = ({ children }) => (
   <div className="relative w-full h-screen bg-black flex flex-col items-center justify-center gap-3 font-serif text-center p-8">{children}</div>
 );
+
+// 量 .stage 相对 canvas 的矩形，给相机做 view offset：桌面端 canvas 铺满视口、树要留在舞台里；手机端 canvas 就是 .stage，量出来是整块，相机就不平移。
+// .stage 的尺寸（面板宽是 vw 驱动、预览模式舞台全宽）和视口都会变，两个都监听；canvas 是 R3F 挂载后才有、首帧才有尺寸，下一帧再量一次
+function useStageViewBounds(stageRef: React.RefObject<HTMLElement | null>): ViewBounds | null {
+  const [bounds, setBounds] = useState<ViewBounds | null>(null);
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const measure = () => {
+      const canvasRect = stage.querySelector('canvas')?.getBoundingClientRect();
+      // canvas 还没挂上或还没尺寸：保留上一次的值，等下一个回调
+      if (!canvasRect || canvasRect.width === 0 || canvasRect.height === 0) return;
+      const next = relativeBounds(stage.getBoundingClientRect(), canvasRect);
+      setBounds((prev) => {
+        // ResizeObserver 和 window resize 常常连着来：四边差都不到半像素就沿用旧对象，免得 CameraFraming 白重算一遍
+        if (prev && Math.abs(prev.x - next.x) < 0.5 && Math.abs(prev.y - next.y) < 0.5 && Math.abs(prev.width - next.width) < 0.5 && Math.abs(prev.height - next.height) < 0.5) return prev;
+        return next;
+      });
+    };
+    measure();
+    const raf = requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(stage);
+    window.addEventListener('resize', measure);
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      window.removeEventListener('resize', measure);
+    };
+  }, [stageRef]);
+  return bounds;
+}
 
 interface TreeEditorProps {
   id: string;
@@ -88,13 +122,16 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
   };
   // 整页滚动容器是 .editor-root（fixed + overflow-y:auto），不是 window：手机端滚到面板点 Preview 后要滚回舞台
   const editorRootRef = useRef<HTMLDivElement>(null);
+  // 舞台相对 canvas 的矩形 → 相机 view offset：桌面端 canvas 铺满视口，树仍留在舞台里
+  const stageRef = useRef<HTMLElement>(null);
+  const viewBounds = useStageViewBounds(stageRef);
   // 编辑页骨架：.editor-root（整页滚动容器）> .layout（两列 grid）> .stage > TreeStage variant="editor"
   return (
     <div ref={editorRootRef} className={`editor-root${previewing ? ' preview-mode' : ''}`}>
       <main className="layout">
-        <section className="stage" aria-label="Christmas tree preview">
+        <section ref={stageRef} className="stage" aria-label="Christmas tree preview">
           <div className="absolute inset-0">
-            <TreeStage tree={auto.tree} sharedState={sharedState} variant="editor" />
+            <TreeStage tree={auto.tree} sharedState={sharedState} variant="editor" viewBounds={viewBounds} />
           </div>
         </section>
         {/* 预览模式：面板保持挂载（deck 状态不丢），只加 hidden；三个固定按钮和两个对话框由 EditorPanel 在面板外渲染 */}

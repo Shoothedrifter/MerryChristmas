@@ -10,6 +10,7 @@ import { ViewerHint } from './ViewerHint';
 import { PhotoViewer } from './PhotoViewer';
 import { SharedState } from '../types';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
+import type { ViewBounds } from '../utils/framing';
 
 export type TreeStageVariant = 'viewer' | 'editor';
 
@@ -18,10 +19,12 @@ export interface TreeStageProps {
   sharedState: React.MutableRefObject<SharedState>;
   /** viewer = 看树页（默认）：标题用 TreeTitle、有 Create your own、手势窗固定在视口右下；editor = 编辑页：标题用 EditorGreeting、没 Create your own、预加载相框 PNG、手势窗在舞台内左下 */
   variant?: TreeStageVariant;
+  /** 编辑页桌面端：舞台相对 canvas 的矩形（canvas 铺满视口），相机据此做 view offset 让树留在舞台里 */
+  viewBounds?: ViewBounds | null;
 }
 
 // 树数据到手后的 3D 舞台：Scene、标题、观看提示、右下角按钮和手势开关。观看和编辑共用，按 variant 分叉
-export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant = 'viewer' }) => {
+export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant = 'viewer', viewBounds }) => {
   const editor = variant === 'editor';
   // 标题等开场粒子聚合得差不多了再淡入
   const [titleVisible, setTitleVisible] = useState(false);
@@ -38,9 +41,10 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
   return (
     // 编辑页高度由 .stage 给（h-full），看树页自己撑满视口（h-screen）
     <div className={`relative w-full ${editor ? 'h-full' : 'h-screen'} bg-black`}>
-      <div className="absolute inset-0 z-0">
+      {/* 编辑页加 stage-canvas：桌面端 CSS 把它 fixed 铺满视口，粒子延伸到面板背后（相机用 viewBounds 把树留在舞台里） */}
+      <div className={`absolute inset-0 z-0${editor ? ' stage-canvas' : ''}`}>
         <SceneBoundary>
-          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} preloadFrameStyles={editor} />
+          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} preloadFrameStyles={editor} viewBounds={viewBounds} />
         </SceneBoundary>
       </div>
 

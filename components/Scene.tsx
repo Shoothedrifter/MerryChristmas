@@ -16,6 +16,7 @@ import { dampExpansion } from '../utils/smoothing';
 import { resolveExpansionTarget } from '../utils/pointerInteraction';
 import { BLOOM_LAYER } from '../utils/particleConstants';
 import { CAMERA_FOV } from '../utils/framing';
+import type { ViewBounds } from '../utils/framing';
 import { createSeededRandom } from '../utils/seededRandom';
 import { generateFrameSlots } from '../utils/frameSlots';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
@@ -29,6 +30,8 @@ interface SceneProps {
   onSelectFrame?: (frame: PhotoFrame) => void;
   /** 编辑页传 true：进页面就把三款相框 PNG 都加载好，第一张照片上传后立刻能套上相框 */
   preloadFrameStyles?: boolean;
+  /** 树要显示在 canvas 里的那块区域（编辑页桌面端 canvas 铺满视口、树留在舞台里）；透传给 CameraFraming 做 view offset */
+  viewBounds?: ViewBounds | null;
 }
 
 // 没有树时的 frames：必须是模块级常量，理由同 Ornaments 的 NO_AVOID（默认值写 [] 每次渲染都是新引用）
@@ -74,7 +77,7 @@ const Floor: React.FC = () => {
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false }) => {
+export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, viewBounds }) => {
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
@@ -157,7 +160,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       </EffectComposer>
 
       {/* 相机构图 + 轨道控制：距离、目标高度按视口算，整棵树完整可见 */}
-      <CameraFraming />
+      <CameraFraming viewBounds={viewBounds} />
     </Canvas>
   );
 };

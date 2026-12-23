@@ -2,11 +2,16 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { CAMERA_FOV, Framing, computeFraming } from '../utils/framing';
+import { CAMERA_FOV, Framing, ViewBounds, computeFraming, computeViewOffset } from '../utils/framing';
+
+export interface CameraFramingProps {
+  /** 树要显示在 canvas 里的那块区域（编辑页桌面端：canvas 铺满视口、树留在舞台里）；没传、或覆盖整块 canvas 就按整个 canvas 构图 */
+  viewBounds?: ViewBounds | null;
+}
 
 // 相机构图：按视口宽高比算出距离和目标高度，让整棵树（含树顶星）落在标题和 footer 之间的安全带里。
 // 是 Canvas 里唯一控制相机的组件：相机位置在这里 set，OrbitControls 的 target / 距离范围也由这里下发。
-export const CameraFraming: React.FC = () => {
+export const CameraFraming: React.FC<CameraFramingProps> = ({ viewBounds }) => {
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   const size = useThree((s) => s.size);
   const previous = useRef<Framing | null>(null);
@@ -14,9 +19,20 @@ export const CameraFraming: React.FC = () => {
 
   useLayoutEffect(() => {
     if (size.width === 0 || size.height === 0) return; // R3F 量到容器尺寸之前不算
-    const f = computeFraming(size.width / size.height, CAMERA_FOV);
+    // 构图按"树要显示的那块区域"的宽高比算，相机 aspect 按整个 canvas——编辑页桌面端两者不一样（canvas 铺满、树留在舞台里）
+    const f = computeFraming(viewBounds ? viewBounds.width / viewBounds.height : size.width / size.height, CAMERA_FOV);
     camera.fov = CAMERA_FOV;
     camera.aspect = size.width / size.height;
+    // view offset + zoom：让树在那块区域里的像素级构图和"那块区域自己就是 canvas"时一样，canvas 多出来的部分照样画粒子。
+    // setViewOffset / clearViewOffset 内部都会 updateProjectionMatrix；没传或覆盖整块（手机端、看树页、首页）就清掉、zoom 回 1，和没有这回事一样
+    const offset = computeViewOffset(size.width, size.height, viewBounds);
+    if (offset) {
+      camera.zoom = offset.zoom;
+      camera.setViewOffset(offset.fullWidth, offset.fullHeight, offset.offsetX, offset.offsetY, offset.width, offset.height);
+    } else {
+      camera.zoom = 1;
+      camera.clearViewOffset();
+    }
     camera.updateProjectionMatrix();
     const target = new THREE.Vector3(0, f.targetY, 0);
     if (previous.current) {
@@ -27,7 +43,7 @@ export const CameraFraming: React.FC = () => {
     }
     previous.current = f;
     setFrame(f);
-  }, [camera, size.width, size.height]); // 故意不依赖 frame：只在视口变化时重算
+  }, [camera, size.width, size.height, viewBounds]); // 故意不依赖 frame：只在视口或 viewBounds 变化时重算
 
   // 目标点和距离范围通过 drei 的响应式 props 下发，不直接碰 controls 实例，避免依赖 drei 内部把 ref 接上的时机
   const target = useMemo<[number, number, number]>(() => [0, frame?.targetY ?? 0, 0], [frame]);
