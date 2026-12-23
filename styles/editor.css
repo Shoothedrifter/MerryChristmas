@@ -81,6 +81,13 @@
     position: fixed;
     inset: 0;
   }
+  /* 面板浮在 canvas 上：模糊让背后的粒子化成柔光而不是清晰亮点穿文字；底色加深到 champagne 金文字还读得清。
+     手机端面板后面是编辑页的黑底，保持 0.26 不模糊 */
+  .editor-root .panel {
+    background: rgba(4, 7, 5, 0.38);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+  }
 }
 
 /* ---------- 舞台上的标题 / 署名 ---------- */
