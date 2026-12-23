@@ -101,3 +101,17 @@ export function computeViewOffset(canvasW: number, canvasH: number, bounds: View
     zoom: bounds.height / canvasH,
   };
 }
+
+// bounds 是否完整落在 canvas 里（四边容差 VIEW_BOUNDS_EPS）。没传 bounds 视为落在里面。
+// 用途：bounds 和 canvas 尺寸来自两处（.stage 自己的 ResizeObserver vs R3F 的 react-use-measure，后者回调有 50ms debounce），
+// 手机端切预览 / 回编辑时 .stage 先变、R3F 的 size 后到，中间几帧 bounds 会比 canvas 大——那是量度和画布不同步，不是真实的布局，
+// CameraFraming 遇到这种帧就跳过，保留上一次的相机状态，等 size 跟上再重算。
+export function boundsFitCanvas(canvasW: number, canvasH: number, bounds: ViewBounds | null | undefined): boolean {
+  if (!bounds) return true;
+  return (
+    bounds.x >= -VIEW_BOUNDS_EPS &&
+    bounds.y >= -VIEW_BOUNDS_EPS &&
+    bounds.x + bounds.width <= canvasW + VIEW_BOUNDS_EPS &&
+    bounds.y + bounds.height <= canvasH + VIEW_BOUNDS_EPS
+  );
+}

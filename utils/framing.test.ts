@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { CAMERA_FOV, SAFE_AREA, TREE_BOUNDS, computeFraming, computeViewOffset, relativeBounds, type Framing, type ViewBounds } from './framing';
+import { CAMERA_FOV, SAFE_AREA, TREE_BOUNDS, boundsFitCanvas, computeFraming, computeViewOffset, relativeBounds, type Framing, type ViewBounds } from './framing';
 
 // 按给定 Framing 摆好相机，把世界坐标点投到屏幕占比（x、y 都是 0–1，y 从顶部算）
 function toScreen(f: Framing, aspect: number, point: [number, number, number]) {
@@ -85,6 +85,32 @@ describe('computeViewOffset', () => {
     expect(v.width).toBe(v.fullWidth);
     expect(v.height).toBe(v.fullHeight);
     expect(v.zoom).toBeCloseTo(928 / 1000, 12);
+  });
+});
+
+describe('boundsFitCanvas', () => {
+  const W = 2000;
+  const H = 1000;
+  it('没传 bounds（看树页 / 首页）→ true，照常构图', () => {
+    expect(boundsFitCanvas(W, H, undefined)).toBe(true);
+    expect(boundsFitCanvas(W, H, null)).toBe(true);
+  });
+  it('bounds 落在 canvas 内（整块、或舞台在 canvas 里）→ true', () => {
+    expect(boundsFitCanvas(W, H, { x: 0, y: 0, width: W, height: H })).toBe(true);
+    expect(boundsFitCanvas(W, H, { x: 36, y: 36, width: 1300, height: 928 })).toBe(true);
+  });
+  it('bounds 比 canvas 大（手机切预览：.stage 已变高、R3F 的 size 还没跟上）→ false，这种帧不能拿去构图', () => {
+    // canvas 还是 354×557（旧尺寸），.stage 已经是 354×808
+    expect(boundsFitCanvas(354, 557, { x: 0, y: 0, width: 354, height: 808 })).toBe(false);
+    expect(boundsFitCanvas(W, H, { x: 0, y: 0, width: W + 1, height: H })).toBe(false);
+  });
+  it('bounds 从左 / 上偏出 canvas → false', () => {
+    expect(boundsFitCanvas(W, H, { x: -20, y: 0, width: 100, height: 100 })).toBe(false);
+    expect(boundsFitCanvas(W, H, { x: 0, y: -20, width: 100, height: 100 })).toBe(false);
+  });
+  it('半像素内的亚像素误差不算偏出', () => {
+    expect(boundsFitCanvas(W, H, { x: -0.3, y: -0.3, width: W + 0.4, height: H + 0.1 })).toBe(true);
+    expect(boundsFitCanvas(W, H, { x: -0.7, y: 0, width: 100, height: 100 })).toBe(false);
   });
 });
 

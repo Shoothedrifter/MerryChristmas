@@ -2,7 +2,8 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useThree } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
 import * as THREE from 'three';
-import { CAMERA_FOV, Framing, ViewBounds, computeFraming, computeViewOffset } from '../utils/framing';
+import { CAMERA_FOV, boundsFitCanvas, computeFraming, computeViewOffset } from '../utils/framing';
+import type { Framing, ViewBounds } from '../utils/framing';
 
 export interface CameraFramingProps {
   /** 树要显示在 canvas 里的那块区域（编辑页桌面端：canvas 铺满视口、树留在舞台里）；没传、或覆盖整块 canvas 就按整个 canvas 构图 */
@@ -19,6 +20,9 @@ export const CameraFraming: React.FC<CameraFramingProps> = ({ viewBounds }) => {
 
   useLayoutEffect(() => {
     if (size.width === 0 || size.height === 0) return; // R3F 量到容器尺寸之前不算
+    // bounds 比 canvas 大：.stage 已经变了、R3F 的 size 还没跟上（react-use-measure 的 ResizeObserver 回调 debounce 50ms），
+    // 这种帧保留上一次的相机状态，等 size 到了 effect 再跑——不然会按"新 bounds + 旧 size"把树放大
+    if (!boundsFitCanvas(size.width, size.height, viewBounds)) return;
     // 构图按"树要显示的那块区域"的宽高比算，相机 aspect 按整个 canvas——编辑页桌面端两者不一样（canvas 铺满、树留在舞台里）
     const f = computeFraming(viewBounds ? viewBounds.width / viewBounds.height : size.width / size.height, CAMERA_FOV);
     camera.fov = CAMERA_FOV;
