@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, treeEditPath, treePath } from './treeRoute';
+import { parseRoute, resolveTreePageAccess, treeEditPath, treePath } from './treeRoute';
 
 describe('parseRoute', () => {
   it('/ 和未知路径 → home', () => {
@@ -13,20 +13,24 @@ describe('parseRoute', () => {
     expect(parseRoute('/create', '')).toEqual({ kind: 'create' });
     expect(parseRoute('/create/', '')).toEqual({ kind: 'create' });
   });
-  it('/t/<id> 和 /edit/<id>（允许尾部斜杠）→ tree', () => {
+  it('/t/<id>（允许尾部斜杠）→ tree：观看页，hash 里的 #k= 也不生效', () => {
     expect(parseRoute('/t/abc', '')).toEqual({ kind: 'tree', id: 'abc' });
     expect(parseRoute('/t/abc/', '')).toEqual({ kind: 'tree', id: 'abc' });
-    expect(parseRoute('/edit/abc', '')).toEqual({ kind: 'tree', id: 'abc' });
+    expect(parseRoute('/t/abc', '#k=xyz')).toEqual({ kind: 'tree', id: 'abc' }); // view link 发给朋友，不是编辑入口
   });
-  it('#k=<key> → editKey，经 decodeURIComponent；别的 hash 忽略', () => {
-    expect(parseRoute('/edit/abc', '#k=xyz')).toEqual({ kind: 'tree', id: 'abc', editKey: 'xyz' });
-    expect(parseRoute('/edit/abc', '#k=a%2Bb%3D')).toEqual({ kind: 'tree', id: 'abc', editKey: 'a+b=' });
+  it('/edit/<id>（允许尾部斜杠）→ edit，没 #k= 就不带 editKey', () => {
+    expect(parseRoute('/edit/abc', '')).toEqual({ kind: 'edit', id: 'abc' });
+    expect(parseRoute('/edit/abc/', '')).toEqual({ kind: 'edit', id: 'abc' });
+  });
+  it('/edit/<id>#k=<key> → editKey，经 decodeURIComponent；别的 hash 忽略', () => {
+    expect(parseRoute('/edit/abc', '#k=xyz')).toEqual({ kind: 'edit', id: 'abc', editKey: 'xyz' });
+    expect(parseRoute('/edit/abc', '#k=a%2Bb%3D')).toEqual({ kind: 'edit', id: 'abc', editKey: 'a+b=' });
     expect(parseRoute('/t/abc', '#foo=1')).toEqual({ kind: 'tree', id: 'abc' });
-    expect(parseRoute('/t/abc#k=xyz', '')).toEqual({ kind: 'tree', id: 'abc' }); // hash 必须从第二个参数来
+    expect(parseRoute('/edit/abc#k=xyz', '')).toEqual({ kind: 'edit', id: 'abc' }); // hash 必须从第二个参数来
   });
   it('#k= 空、或 decode 抛错 → 当没有 key', () => {
-    expect(parseRoute('/edit/abc', '#k=')).toEqual({ kind: 'tree', id: 'abc' });
-    expect(parseRoute('/edit/abc', '#k=%E0%A4%A')).toEqual({ kind: 'tree', id: 'abc' });
+    expect(parseRoute('/edit/abc', '#k=')).toEqual({ kind: 'edit', id: 'abc' });
+    expect(parseRoute('/edit/abc', '#k=%E0%A4%A')).toEqual({ kind: 'edit', id: 'abc' });
   });
 });
 
@@ -34,5 +38,22 @@ describe('treePath / treeEditPath', () => {
   it('观看链接和编辑链接的形状', () => {
     expect(treePath('abc')).toBe('/t/abc');
     expect(treeEditPath('abc', 'a+b=')).toBe('/edit/abc#k=a%2Bb%3D');
+  });
+});
+
+describe('resolveTreePageAccess', () => {
+  it('观看页：不管这个浏览器存没存过密钥，都是观看页；存过就当 fetchKey 带上（让服务端 no-store），但不等于编辑权', () => {
+    expect(resolveTreePageAccess({ kind: 'tree', id: 'abc' }, null)).toEqual({ render: 'viewer', fetchKey: null });
+    expect(resolveTreePageAccess({ kind: 'tree', id: 'abc' }, 'stored')).toEqual({ render: 'viewer', fetchKey: 'stored' });
+  });
+  it('编辑页 #k= 带了密钥：进编辑器，hash 里的优先于 localStorage 里的', () => {
+    expect(resolveTreePageAccess({ kind: 'edit', id: 'abc', editKey: 'fromHash' }, 'stored')).toEqual({ render: 'editor', editKey: 'fromHash' });
+    expect(resolveTreePageAccess({ kind: 'edit', id: 'abc', editKey: 'fromHash' }, null)).toEqual({ render: 'editor', editKey: 'fromHash' });
+  });
+  it('编辑页没带 #k= 但 localStorage 有：直接进编辑器，不用每次带着链接', () => {
+    expect(resolveTreePageAccess({ kind: 'edit', id: 'abc' }, 'stored')).toEqual({ render: 'editor', editKey: 'stored' });
+  });
+  it('编辑页没密钥（也没存过）：降级为观看页', () => {
+    expect(resolveTreePageAccess({ kind: 'edit', id: 'abc' }, null)).toEqual({ render: 'viewer', fetchKey: null });
   });
 });

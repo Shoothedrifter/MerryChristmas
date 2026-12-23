@@ -10,7 +10,9 @@ export default function App() {
     case 'create':
       return <CreateTree />;
     case 'tree':
-      return <TreePage id={route.id} editKeyFromHash={route.editKey} />;
+      return <TreePage id={route.id} mode="viewer" />;
+    case 'edit':
+      return <TreePage id={route.id} mode="editor" editKeyFromHash={route.editKey} />;
     default:
       return <HomePage />;
   }

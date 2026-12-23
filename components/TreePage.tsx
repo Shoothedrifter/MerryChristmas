@@ -5,7 +5,8 @@ import { PhotoDecodeError, compressPhoto } from '../services/photoCompress';
 import { applySlots } from '../utils/frameSlots';
 import { generateFrameId } from '../utils/treeData';
 import { planUpload, type UploadReport } from '../utils/photoUpload';
-import { treeEditPath, treePath } from '../utils/treeRoute';
+import { treeEditPath, treePath, resolveTreePageAccess } from '../utils/treeRoute';
+import type { TreePageAccess, TreeRoute } from '../utils/treeRoute';
 import { relativeBounds } from '../utils/framing';
 import type { ViewBounds } from '../utils/framing';
 import type { TreeData } from '../utils/treeData';
@@ -18,6 +19,8 @@ import '../styles/editor.css';
 
 export interface TreePageProps {
   id: string;
+  /** viewer = /t/<id> 观看页，对任何人（包括存过密钥的创作者）都是观看页；editor = /edit/<id> 编辑页 */
+  mode: 'viewer' | 'editor';
   /** 编辑链接 #k= 带来的密钥：存进 localStorage，并把 hash 从地址栏去掉 */
   editKeyFromHash?: string;
 }
@@ -160,17 +163,20 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
   );
 };
 
-// /t/<id> 和 /edit/<id> 共用的页面：先取树数据，到手后有编辑密钥就进编辑模式，否则交给 TreeStage 观看
-export const TreePage: React.FC<TreePageProps> = ({ id, editKeyFromHash }) => {
+// /t/<id> 和 /edit/<id> 共用的页面：先取树数据，到手后按 resolveTreePageAccess 的结果进编辑器，或交给 TreeStage 观看
+export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash }) => {
   // useState 的初始化函数在 StrictMode 下也会跑两遍，这里的两件事都幂等：存同一个 key、去掉同一个 hash
-  const [key] = useState(() => {
-    if (editKeyFromHash !== undefined) {
+  const [access] = useState<TreePageAccess>(() => {
+    // 只有编辑链接会把 #k= 带进来（观看链接的 #k= 在 parseRoute 就被忽略了），存起来并把 hash 从地址栏抹掉
+    if (mode === 'editor' && editKeyFromHash !== undefined) {
       saveEditKey(id, editKeyFromHash);
       window.history.replaceState(null, '', window.location.pathname);
-      return editKeyFromHash;
     }
-    return loadEditKey(id);
+    const route: TreeRoute = mode === 'viewer' ? { kind: 'tree', id } : { kind: 'edit', id, editKey: editKeyFromHash };
+    return resolveTreePageAccess(route, loadEditKey(id));
   });
+  // 取树数据时带的 Bearer：编辑器的是编辑密钥；观看页的只是这个浏览器存过密钥，让服务端回 no-store 绕过 CDN，不代表能编辑
+  const fetchKey = access.render === 'editor' ? access.editKey : access.fetchKey;
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // 开场动画：粒子从完全散开（1）聚合成树（0）。ExpansionDriver 每帧把 expansion 往 targetExpansion 阻尼
@@ -178,7 +184,7 @@ export const TreePage: React.FC<TreePageProps> = ({ id, editKeyFromHash }) => {
 
   useEffect(() => {
     let cancelled = false;
-    getTree(id, key ?? undefined).then(
+    getTree(id, fetchKey ?? undefined).then(
       (r) => {
         if (!cancelled) setState({ status: 'ready', tree: r.tree, etag: r.etag });
       },
@@ -191,11 +197,11 @@ export const TreePage: React.FC<TreePageProps> = ({ id, editKeyFromHash }) => {
     return () => {
       cancelled = true;
     };
-  }, [id, key, attempt]);
+  }, [id, fetchKey, attempt]);
 
   if (state.status === 'ready') {
-    return key ? (
-      <TreeEditor id={id} initialTree={state.tree} initialEtag={state.etag} editKey={key} sharedState={sharedState} />
+    return access.render === 'editor' ? (
+      <TreeEditor id={id} initialTree={state.tree} initialEtag={state.etag} editKey={access.editKey} sharedState={sharedState} />
     ) : (
       <TreeStage tree={state.tree} sharedState={sharedState} />
     );
