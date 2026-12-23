@@ -12,17 +12,24 @@ describe('editKeyStore', () => {
     const s = memoryStorage();
     vi.stubGlobal('localStorage', s);
     expect(loadEditKey('abc')).toBeNull();
-    saveEditKey('abc', 'k1');
+    expect(saveEditKey('abc', 'k1')).toBe(true);
     expect(loadEditKey('abc')).toBe('k1');
     expect(loadEditKey('xyz')).toBeNull();
     expect([...s.map.keys()]).toEqual([`${EDIT_KEY_PREFIX}abc`]);
   });
-  it('localStorage 不存在或抛错 → load 返回 null，save 不抛', () => {
+  it('localStorage 不存在或抛错 → load 返回 null，save 返回 false', () => {
     vi.stubGlobal('localStorage', undefined);
     expect(loadEditKey('abc')).toBeNull();
-    expect(() => saveEditKey('abc', 'k')).not.toThrow();
+    expect(saveEditKey('abc', 'k')).toBe(false);
     vi.stubGlobal('localStorage', { ...memoryStorage(), getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } });
     expect(loadEditKey('abc')).toBeNull();
-    expect(() => saveEditKey('abc', 'k')).not.toThrow();
+    expect(saveEditKey('abc', 'k')).toBe(false);
+  });
+  it('写入静默失败且仍只有旧密钥 → save 返回 false', () => {
+    const s = memoryStorage();
+    s.setItem(`${EDIT_KEY_PREFIX}abc`, 'old');
+    vi.stubGlobal('localStorage', { ...s, setItem: () => {} });
+    expect(saveEditKey('abc', 'new')).toBe(false);
+    expect(loadEditKey('abc')).toBe('old');
   });
 });

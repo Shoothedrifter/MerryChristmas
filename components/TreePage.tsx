@@ -21,7 +21,7 @@ export interface TreePageProps {
   id: string;
   /** viewer = /t/<id> 观看页，对任何人（包括存过密钥的创作者）都是观看页；editor = /edit/<id> 编辑页 */
   mode: 'viewer' | 'editor';
-  /** 编辑链接 #k= 带来的密钥：存进 localStorage，并把 hash 从地址栏去掉 */
+  /** 编辑链接 #k= 带来的密钥：确认存进 localStorage 后才从地址栏去掉 */
   editKeyFromHash?: string;
 }
 
@@ -167,10 +167,9 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
 export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash }) => {
   // useState 的初始化函数在 StrictMode 下也会跑两遍，这里的两件事都幂等：存同一个 key、去掉同一个 hash
   const [access] = useState<TreePageAccess>(() => {
-    // 只有编辑链接会把 #k= 带进来（观看链接的 #k= 在 parseRoute 就被忽略了），存起来并把 hash 从地址栏抹掉
-    if (mode === 'editor' && editKeyFromHash !== undefined) {
-      saveEditKey(id, editKeyFromHash);
-      window.history.replaceState(null, '', window.location.pathname);
+    // 存储失败时保留编辑链接的 hash，刷新后仍可从链接取得密钥。
+    if (mode === 'editor' && editKeyFromHash !== undefined && saveEditKey(id, editKeyFromHash)) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
     }
     const route: TreeRoute = mode === 'viewer' ? { kind: 'tree', id } : { kind: 'edit', id, editKey: editKeyFromHash };
     return resolveTreePageAccess(route, loadEditKey(id));

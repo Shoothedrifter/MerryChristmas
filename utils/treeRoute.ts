@@ -1,6 +1,6 @@
 // 路由解析：纯函数，输入 pathname 和 hash，输出该渲染哪个页面。
 // 页面有四种：首页 /、建树 /create、观看 /t/<id>、编辑 /edit/<id>#k=<key>。
-// 观看链接是发给朋友的，永远是观看页：hash 里带 #k= 也不认。编辑密钥放在 # 后面：不会随请求发给服务器、不进访问日志，页面读到后立刻 replaceState 去掉。
+// 观看链接是发给朋友的，永远是观看页：hash 里带 #k= 也不认。编辑密钥放在 # 后面，页面确认存入 localStorage 后再用 replaceState 去掉。
 
 export type Route = { kind: 'home' } | { kind: 'create' } | { kind: 'tree'; id: string } | { kind: 'edit'; id: string; editKey?: string };
 
