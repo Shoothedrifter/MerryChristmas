@@ -127,8 +127,8 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
-        <TreePoints sharedState={sharedState} />
-        <Ornaments sharedState={sharedState} random={random} avoid={avoid} detailedModels={quality.detailedModels} />
+        <TreePoints sharedState={sharedState} seed={tree?.seed} />
+        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
         <SpiralLights sharedState={sharedState} />
       </group>
@@ -157,26 +157,23 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
         {quality.reflectiveFloor ? <ReflectiveFloorMaterial /> : <meshBasicMaterial color="#050505" />}
       </mesh>
 
-      {/* 后期链：SelectiveBloom 只对 BLOOM_LAYER 层的物体发光（粒子云 + 光带），星尘和实体不受影响；
-          粒子云输出的是 HDR，先 bloom 再做 ACES tone mapping */}
+      {/* 树顶星、粒子和光带共用辉光层；手机缩短模糊链，再统一做 ACES 色调映射。 */}
       {/* multisampling={0}：之前没显式关，实际一直开着 4x MSAA 再叠 SMAA */}
       <EffectComposer multisampling={0} enableNormalPass={false}>
-        {quality.fullPostprocessing && (
-          <SelectiveBloom
-            selectionLayer={BLOOM_LAYER}
-            lights={bloomLights}
-            luminanceThreshold={1.0}
-            luminanceSmoothing={0.1}
-            mipmapBlur
-            intensity={0.9}
-            radius={0.7}
-          />
-        )}
-        {/* 低档沿用色调映射，保留 HDR 粒子和光带的颜色。 */}
+        <SelectiveBloom
+          selectionLayer={BLOOM_LAYER}
+          lights={bloomLights}
+          luminanceThreshold={1.0}
+          luminanceSmoothing={0.1}
+          mipmapBlur
+          levels={quality.bloomLevels}
+          intensity={0.9}
+          radius={0.7}
+        />
         <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         <Vignette offset={0.15} darkness={0.9} />
         {/* Canvas 关闭了 MSAA（后期处理链路用不到），由 SMAA 负责消除几何边缘的锯齿 */}
-        {quality.fullPostprocessing && <SMAA />}
+        {quality.smaa && <SMAA />}
       </EffectComposer>
 
       {/* 相机构图 + 轨道控制：距离、目标高度按视口算，整棵树完整可见 */}

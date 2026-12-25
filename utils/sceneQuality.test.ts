@@ -3,13 +3,16 @@ import { selectSceneQuality } from './sceneQuality';
 
 describe('selectSceneQuality', () => {
   it.each([[390, 844], [844, 390], [430, 932], [932, 430], [820, 1180]])(
-    '紧凑的触控屏 %d×%d 使用低画质，旋转设备不会恢复重特效',
+    '触控屏 %d×%d 使用同款装饰的轻量模型并保留辉光',
     (width, height) => {
       const quality = selectSceneQuality(width, height, true);
-      expect(quality.detailedModels).toBe(false);
+      expect(quality.modelDirectory).toBe('/models/mobile');
+      expect(quality.bloomLevels).toBeGreaterThan(0);
+      expect(quality.bloomLevels).toBeLessThan(selectSceneQuality(1440, 900, false).bloomLevels);
       expect(quality.reflectiveFloor).toBe(false);
-      expect(quality.fullPostprocessing).toBe(false);
-      expect(quality.dpr[1]).toBeLessThan(2);
+      expect(quality.smaa).toBe(false);
+      expect(quality.dpr).toEqual([1, 1.25]);
+      expect(selectSceneQuality(height, width, true)).toBe(quality);
     },
   );
 
@@ -18,9 +21,10 @@ describe('selectSceneQuality', () => {
     (width, height, coarsePointer) => {
       expect(selectSceneQuality(width, height, coarsePointer)).toEqual({
         dpr: [1, 2],
-        detailedModels: true,
+        modelDirectory: '/models',
+        bloomLevels: 8,
         reflectiveFloor: true,
-        fullPostprocessing: true,
+        smaa: true,
       });
     },
   );
