@@ -1,7 +1,7 @@
 // API 的全部 handler：创建树、读树、保存树、发照片上传 token，以及按路径分发的 routeApi。
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
-import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData.js';
+import { TREE_ID_PATTERN, toPublicTree, validateTreeData, sameTreeRevision, type StoredTree } from '../utils/treeData.js';
 import { mayViewShare } from './shareAccess.js';
 import { parseShareVersion } from '../utils/treeRoute.js';
 import { dataStore, photoStore } from './blob.js';
@@ -64,18 +64,13 @@ export async function getTree(request: Request, id: string): Promise<Response> {
   });
 }
 
-/** 去掉两侧的 "：ETag 规范上是带引号的，客户端可能原样传也可能传裸的，比较前统一 */
-export function stripQuotes(s: string): string {
-  return s.replace(/^"|"$/g, '');
-}
-
 /** PUT /api/trees/:id：Bearer 编辑密钥鉴权，If-Match 做乐观并发，校验后整体覆盖 */
 export async function saveTree(request: Request, id: string): Promise<Response> {
   const { tree: current, etag } = await loadTreeOr404(id);
   const key = bearerToken(request);
   if (key === null || !verifyEditKey(key, current.editKeyHash)) throw new HttpError(401, 'unauthorized');
   const ifMatch = request.headers.get('if-match');
-  if (ifMatch !== null && stripQuotes(ifMatch) !== stripQuotes(etag)) throw new HttpError(409, 'etag_mismatch');
+  if (ifMatch !== null && !sameTreeRevision(ifMatch, etag)) throw new HttpError(409, 'etag_mismatch');
 
   let body: unknown;
   try {

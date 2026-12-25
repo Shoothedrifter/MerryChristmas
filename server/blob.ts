@@ -20,7 +20,8 @@ const PHOTO_CLEANUP_CURSOR = 'maintenance/photo-cleanup-cursor.json';
 
 async function readDataBlob(pathname: string): Promise<{ data: unknown; etag: string } | null> {
   const { data: token } = requireBlobTokens();
-  const result = await get(pathname, { access: 'private', token, useCache: false });
+  // 压缩响应会把对象的强 ETag 改成弱 ETag，无法用于下一次条件写入。
+  const result = await get(pathname, { access: 'private', token, useCache: false, headers: { 'Accept-Encoding': 'identity' } });
   if (!result) return null;
   // 没有传 ifNoneMatch，若 SDK 意外回了 304，按读取失败处理。
   if (result.statusCode === 304) throw new Error('blob get returned 304 without ifNoneMatch');

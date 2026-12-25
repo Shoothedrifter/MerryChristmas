@@ -76,6 +76,15 @@ describe('PUT /api/trees/:id', () => {
     expect(etag).toMatch(/^"e\d+"$/);
     expect((await save({ ...tree, title: 'bare' }, editKey, etag.replace(/"/g, ''))).status).toBe(200);
   });
+  it('旧编辑页拿到压缩响应的 ETag 也能保存，但不能覆盖后续修改', async () => {
+    const { tree, editKey } = await created();
+    const strong = '"0123456789abcdef0123456789abcdef"';
+    fake.map.get(tree.id)!.etag = strong;
+    const legacy = 'W/' + strong;
+    expect((await save({ ...tree, title: '第一版' }, editKey, legacy)).status).toBe(200);
+    expect(fake.putTree).toHaveBeenLastCalledWith(expect.objectContaining({ title: '第一版' }), strong);
+    expect((await save({ ...tree, title: '过期版本' }, editKey, legacy)).status).toBe(409);
+  });
   it('body 校验失败（title 超长 / JSON 坏 / photoUrl 指向别的树）→ 400 invalid_tree（Review Focus 1）', async () => {
     const { tree, editKey } = await created();
     const etag = await currentEtag(tree.id, editKey);

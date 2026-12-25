@@ -1,7 +1,7 @@
 // 编辑面板的自动保存：防抖（800ms）、串行（同一时刻只有一个保存在飞）、冲突（409）后停下等人工处理、
 // 离页时先保留本地草稿，有空闲再用 keepalive 补存。useAutoSave 负责接浏览器事件和 React 状态。
 import { ApiError } from './treeApi';
-import { validateTreeData } from '../utils/treeData';
+import { sameTreeRevision, validateTreeData } from '../utils/treeData';
 import type { TreeData } from '../utils/treeData';
 
 export type SaveStatus = 'idle' | 'pending' | 'saving' | 'saved' | 'error' | 'conflict' | 'photo-unavailable';
@@ -49,10 +49,10 @@ export function createAutoSave(initialTree: TreeData, initialEtag: string, deps:
   // saved 是上次成功保存的那个对象引用：latest === saved 就是没有未保存的改动
   let saved = initialTree;
   let latest = editorTree;
-  let conflicted = !!recovered && recovered.etag !== initialEtag
+  let conflicted = !!recovered && !sameTreeRevision(recovered.etag, initialEtag)
     && !(recovered.submitted && sameSavedContents(initialTree, recovered.submitted));
   let etag = conflicted && recovered ? recovered.etag : initialEtag;
-  let submitted = recovered?.etag === etag ? recovered?.submitted : undefined;
+  let submitted = recovered && sameTreeRevision(recovered.etag, etag) ? recovered.submitted : undefined;
   let trackingDraft = draft !== undefined;
   let running = false;
   let timer: ReturnType<typeof setTimeout> | undefined;

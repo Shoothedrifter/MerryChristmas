@@ -164,6 +164,12 @@ New share links cost CNY 0.99 each and include a server-issued ticket. Legacy UR
 
 ### 个人支付宝网页收款
 
+#### 正式收款上线待办
+
+- [x] 已为 `OpenApp_969036_FN1p` 在 Vercel Production 配置 `ALIPAY_ENV`、`ALIPAY_ORIGIN`、`ALIPAY_APP_ID`、`ALIPAY_SELLER_ID` 和 `ALIPAY_PUBLIC_KEY`。
+- [ ] 由项目所有者在 Vercel Production 添加 `ALIPAY_PRIVATE_KEY`，开启 Sensitive，私钥只填入 Vercel。
+- [ ] 六项配置就绪后发布含支付代码的版本，验证公网通知地址，并用另一支付宝账号实付 0.99 元，核对到账、观看链接签发和旧链接免费访问。
+
 本地沙箱联调时，先由支付宝官方技能把沙箱资料保存到项目根目录的 `.alipay-sandbox.json`，再运行 `npm run dev:sandbox` 并打开 `http://127.0.0.1:3000/create`。这个命令仅监听本机，服务端从文件读取商户沙箱参数，保留现有 Blob 配置。支付回跳到同一地址的编辑器，由服务端查单确认付款。若端口被占用，可运行 `ALIPAY_SANDBOX_PORT=39762 npm run dev:sandbox`，打开 `http://127.0.0.1:39762/create`，付款回跳会使用相同端口。日常开发、生产构建和 Vercel Functions 沿用环境变量。
 
 1. 用收款人的个人支付宝登录[官方接入向导](https://aipay.alipay.com/open-flow/products?accessMode=agent&product=vibe-pay)，选择个人身份、Vibe Pay 网页应用、页面引导接入。在本人账户下完成实名认证、应用及网站资料、收款产品签约，确认收款主体与结算信息。能否开通及域名材料以该账户页面为准。
