@@ -48,9 +48,14 @@ export function parseShareVersion(search: string): string | undefined {
   return Number.isFinite(timestamp) && new Date(timestamp).toISOString() === value ? value : undefined;
 }
 
-/** 编辑链接（只能自己留着） */
-export function treeEditPath(id: string, key: string): string {
-  return `/edit/${id}#k=${encodeURIComponent(key)}`;
+export function isOwnerGiftMode(search: string): boolean {
+  return new URLSearchParams(search).get('owner') === '1';
+}
+
+/** 编辑链接只传递站主入口标记，编辑密钥留在 URL 片段中。 */
+export function treeEditPath(id: string, key: string, search = ''): string {
+  const query = isOwnerGiftMode(search) ? '?owner=1' : '';
+  return `/edit/${id}${query}#k=${encodeURIComponent(key)}`;
 }
 
 /** /t/<id> 和 /edit/<id> 两种树页面的路由 */

@@ -48,7 +48,9 @@ beforeEach(() => {
   vi.mocked(verifyPaymentNotification).mockReset();
   blobs.clear();
   let n = 0;
-  blobs.set(`trees/${treeId}.json`, { raw: JSON.stringify({ id: treeId, editKeyHash: hashEditKey(key) }), etag: 'tree' });
+  blobs.set(`trees/${treeId}.json`, {
+    raw: JSON.stringify({ id: treeId, frames: [], sharePolicy: 'paid', editKeyHash: hashEditKey(key) }), etag: 'tree',
+  });
   vi.mocked(get).mockImplementation(async path => {
     const blob = blobs.get(String(path));
     return blob ? { blob: { etag: blob.etag }, statusCode: 200, stream: new Blob([blob.raw]).stream() } as never : null;
@@ -217,4 +219,60 @@ it('仅在配置域名发起付款，其他域名仍可取历史和已付链接�
   vi.mocked(queryPayment).mockResolvedValue(paid(orderId));
   expect(await (await getFromAlias()).json()).toMatchObject({ status: 'paid', sharePath: expect.any(String) });
   expect(await (await shareOrders(postTo(alias, alias))).json()).toMatchObject({ status: 'paid' });
+});
+
+const giftCode = 'owner-test-code';
+const redeemGift = (code = giftCode, headers: Record<string, string> = {}) => routeApi(new Request(origin + '/api/owner-gift', {
+  method: 'POST', headers: { origin, authorization: 'Bearer ' + key, ...headers },
+  body: JSON.stringify({ treeId, code }),
+}));
+
+it('站主须同时持有兑换码和该树编辑权限，兑换仅接受同源 POST', async () => {
+  vi.stubEnv('OWNER_GIFT_CODE_SHA256', hashEditKey(giftCode));
+  expect((await routeApi(new Request(origin + '/api/owner-gift'))).status).toBe(405);
+  expect((await redeemGift(giftCode, { origin: 'https://other.test' })).status).toBe(403);
+  expect((await redeemGift(giftCode, { origin: 'http://tree.test' })).status).toBe(403);
+  expect((await redeemGift(giftCode, { authorization: 'Bearer other' })).status).toBe(401);
+  const denied = await redeemGift('wrong');
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toEqual({ error: 'invalid_gift_code' });
+  expect(put).not.toHaveBeenCalled();
+});
+
+it.each(['', 'invalid-digest', 'A'.repeat(64)])('未设置或错误配置摘要时停止兑换（%s）', async digest => {
+  vi.stubEnv('OWNER_GIFT_CODE_SHA256', digest);
+  const denied = await redeemGift();
+  expect(denied.status).toBe(403);
+  expect(await denied.json()).toEqual({ error: 'gift_disabled' });
+  expect(put).not.toHaveBeenCalled();
+});
+
+it('并发和重复兑换只发一条赠送链接，保留待付款订单，关闭兑换后朋友仍可访问', async () => {
+  vi.stubEnv('OWNER_GIFT_CODE_SHA256', hashEditKey(giftCode));
+  const { orderId } = await (await create()).json();
+  const [a, b] = await Promise.all([redeemGift(), redeemGift()]);
+  expect(a.status).toBe(200);
+  expect(b.status).toBe(200);
+  const gift = await a.json();
+  expect(gift).toEqual({ sharePath: expect.stringMatching(new RegExp('^/t/' + treeId + '\\?s=gift\\.[a-f0-9]{32}$')) });
+  expect(await b.json()).toEqual(gift);
+  expect(await (await redeemGift()).json()).toEqual(gift);
+  expect(a.headers.get('cache-control')).toBe('no-store');
+  expect((await (await history()).json()).orders).toEqual([{ orderId, status: 'pending' }]);
+  expect(queryPayment).not.toHaveBeenCalled();
+  expect(verifyPaymentNotification).not.toHaveBeenCalled();
+
+  vi.stubEnv('OWNER_GIFT_CODE_SHA256', '');
+  const query = new URL(gift.sharePath, origin).search;
+  const view = (id: string, search = query) => routeApi(new Request(origin + '/api/trees/' + id + search));
+  expect((await view(treeId)).status).toBe(200);
+  expect((await view(treeId, '?s=gift.' + '0'.repeat(32))).status).toBe(404);
+  const other = (await (await routeApi(new Request(origin + '/api/trees', { method: 'POST', headers: { origin } }))).json()).tree.id;
+  expect((await view(other)).status).toBe(404);
+  const card = await treePage(new Request(origin + '/api/tree-page?id=' + treeId + '&' + query.slice(1)));
+  expect(card.headers.get('cache-control')).toBe('no-store');
+  expect(await card.text()).toContain('property="og:url" content="' + origin + gift.sharePath + '"');
+
+  vi.mocked(paymentEnvironment).mockReturnValue('sandbox');
+  expect((await view(treeId)).status).toBe(404);
 });

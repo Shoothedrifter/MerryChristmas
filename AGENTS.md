@@ -56,9 +56,9 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 
 **观看链接与编辑链接**：`/t/<id>` 对任何人永远是观看页——hash 里带 `#k=` 也不认、不存。`/edit/<id>` 才进编辑器（没有 `#k=` 就读 localStorage，都没有就降级成观看页）。决策在纯函数 `resolveTreePageAccess` 里。
 
-**鉴权模型**：没有账号，持链接即持权限。服务端只存 editKey 的 sha-256 hash，比对走 `timingSafeEqual`。`PUT /api/trees/:id` 和发上传 token 要 `Authorization: Bearer <key>` 且校验通过。`GET /api/trees/:id` 和 `/t/:id` 的 OG 卡片共用 `server/shareAccess.ts`：新树的匿名访问须提供已付款订单签发的 `?s=`；编辑者凭有效密钥可读。旧树保留基础地址和上线前的版本化分享链接。
+**鉴权模型**：没有账号，持链接即持权限。服务端只存 editKey 的 sha-256 hash，比对走 `timingSafeEqual`。`PUT /api/trees/:id` 和发上传 token 要 `Authorization: Bearer <key>` 且校验通过。`GET /api/trees/:id` 和 `/t/:id` 的 OG 卡片共用 `server/shareAccess.ts`：新树的匿名访问须提供已付款订单或站主赠送签发的 `?s=`；编辑者凭有效密钥可读。旧树保留基础地址和上线前的版本化分享链接。
 
-**网页收款**：每生成一个新观看链接收 0.99 元。支付宝网页支付、异步通知验签及查单在 `server/alipay.ts`，订单存在私有 Blob。每笔订单使用同一个商户订单号，确认到账后用 ETag 条件写入签发结果。正式收款的环境配置见 README「个人支付宝网页收款」。
+**网页收款**：购买一个新观看链接收 0.99 元。支付宝网页支付、异步通知验签及查单在 `server/alipay.ts`，订单存在私有 Blob。每笔订单使用同一个商户订单号，确认到账后用 ETag 条件写入签发结果。站主可凭专用兑换码和编辑密钥为每棵树赠送一条观看链接，赠送记录独立存储。正式收款的环境配置见 README「个人支付宝网页收款」。
 
 **API 只写一份**：handler 签名统一 `(request: Request) => Promise<Response>`。线上：`api/*.ts` 把 `routeApi` 按方法名导出给 Vercel Functions。本地：`server/devApi.ts` 的 `merryApiPlugin` 拦下 dev server 的 `/api/*`，转成 `Request` 直接调 `routeApi`。`server/devEnv.ts` 把 `.env.local` 读进 `process.env` 给 handler 用（token 不进浏览器，Vite 只把 `VITE_` 前缀的变量打进客户端）。
 

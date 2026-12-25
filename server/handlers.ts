@@ -139,6 +139,11 @@ export async function requestPhotoUpload(request: Request, id: string): Promise<
 export async function routeApi(request: Request): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
+    if (pathname === '/api/owner-gift') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+      const { redeemOwnerGift } = await import('./ownerGift.js');
+      return await redeemOwnerGift(request);
+    }
     if (pathname === '/api/share-orders') {
       if (request.method !== 'POST' && request.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
       const { shareOrders } = await import('./shareOrders.js');
