@@ -51,30 +51,56 @@ describe('POST /api/trees', () => {
   });
 });
 
+// 历史记录没有分享策略字段，旧链接的兼容性要以该数据形状验证。
+async function legacyTree() {
+  const { tree, editKey } = await (await routeApi(post())).json();
+  delete fake.map.get(tree.id)!.tree.sharePolicy;
+  return { tree, editKey };
+}
+
 describe('GET /api/trees/:id', () => {
-  it('带分享版本的匿名请求绕过 CDN，返回刚保存的内容', async () => {
+  it('新树只允许编辑者读取，保存不会被客户端改回免费分享', async () => {
     const { tree, editKey } = await (await routeApi(post())).json();
     const path = `/api/trees/${tree.id}`;
-    const saved = await routeApi(req('PUT', path, {
-      headers: { Authorization: `Bearer ${editKey}`, 'If-Match': '"e1"' },
-      body: JSON.stringify({ ...tree, title: 'Saved for sharing' }),
-    }));
-    expect(saved.status).toBe(200);
-    const { tree: savedTree, etag } = await saved.json();
-    const shared = await routeApi(req('GET', `${path}?v=${encodeURIComponent(savedTree.updatedAt)}`));
+    const headers = { Authorization: `Bearer ${editKey}` };
+    expect((await routeApi(req('GET', path, { headers }))).status).toBe(200);
+    expect((await routeApi(req('PUT', path, { headers, body: JSON.stringify({ ...tree, sharePolicy: null }) }))).status).toBe(200);
+    for (const suffix of ['', `?v=${encodeURIComponent(tree.updatedAt)}`, '?s=invalid']) {
+      const denied = await routeApi(req('GET', path + suffix, { headers: { Authorization: 'Bearer invalid' } }));
+      expect(denied.status).toBe(404);
+      expect(denied.headers.get('cache-control')).toBe('no-store');
+    }
+  });
+
+  it('旧树编辑以后，之前的地址继续可看，新版本不能冒充旧分享', async () => {
+    const { tree, editKey } = await legacyTree();
+    const path = `/api/trees/${tree.id}`;
+    const saved = await routeApi(req('PUT', path, { headers: { Authorization: `Bearer ${editKey}` }, body: JSON.stringify(tree) }));
+    const { tree: next } = await saved.json();
+    expect((await routeApi(req('GET', path))).status).toBe(200);
+    expect((await routeApi(req('GET', path + '?v=' + tree.updatedAt))).status).toBe(200);
+    expect((await routeApi(req('GET', path + '?v=' + next.updatedAt))).status).toBe(404);
+  });
+
+  it('带分享版本的匿名请求绕过 CDN，返回刚保存的内容', async () => {
+    const { tree } = await legacyTree();
+    const path = `/api/trees/${tree.id}`;
+    fake.map.get(tree.id)!.tree.title = 'Saved for sharing';
+    const etag = fake.map.get(tree.id)!.etag;
+    const shared = await routeApi(req('GET', `${path}?v=${encodeURIComponent(tree.updatedAt)}`));
     expect(shared.status).toBe(200);
     expect(shared.headers.get('cache-control')).toBe('no-store');
     expect(await shared.json()).toMatchObject({ tree: { title: 'Saved for sharing' }, etag });
   });
 
   it('无效的分享版本保留匿名缓存策略', async () => {
-    const { tree } = await (await routeApi(post())).json();
+    const { tree } = await legacyTree();
     const r = await routeApi(req('GET', `/api/trees/${tree.id}?v=preview`));
     expect(r.headers.get('cache-control')).toBe('public, s-maxage=60, stale-while-revalidate=600');
   });
 
   it('不带 Authorization → 200 { tree, etag }，可被 CDN 缓存一分钟', async () => {
-    const { tree } = await (await routeApi(post())).json();
+    const { tree } = await legacyTree();
     const r = await routeApi(req('GET', `/api/trees/${tree.id}`));
     expect(r.status).toBe(200);
     expect(r.headers.get('cache-control')).toBe('public, s-maxage=60, stale-while-revalidate=600');
@@ -84,7 +110,7 @@ describe('GET /api/trees/:id', () => {
     expect(body.tree.editKeyHash).toBeUndefined();
   });
   it('带 Authorization → Cache-Control no-store', async () => {
-    const { tree } = await (await routeApi(post())).json();
+    const { tree } = await legacyTree();
     const r = await routeApi(req('GET', `/api/trees/${tree.id}`, { headers: { Authorization: 'Bearer whatever' } }));
     expect(r.headers.get('cache-control')).toBe('no-store');
   });
@@ -98,6 +124,10 @@ describe('GET /api/trees/:id', () => {
 });
 
 describe('routeApi', () => {
+  it.each(['/api/share-orders', '/api/alipay-notify'])('支付接口 %s 拒绝不支持的方法', async (path) => {
+    expect((await routeApi(req('DELETE', path))).status).toBe(405);
+  });
+
   it('未知路径 → 404 not_found；路径对但方法不对 → 405 method_not_allowed', async () => {
     expect((await routeApi(req('GET', '/api/nope'))).status).toBe(404);
     const r = await routeApi(req('DELETE', '/api/trees/AbCdEfGhIjKl'));

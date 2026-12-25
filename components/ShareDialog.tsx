@@ -1,8 +1,12 @@
 import React, { useEffect, useRef } from 'react';
 import { CopyButton } from './CopyButton';
+import { SharePurchases } from './SharePurchases';
 
 export interface ShareDialogProps {
-  viewUrl: string;
+  treeId: string;
+  editKey: string;
+  returnedOrder: string | null;
+  canBuy: boolean;
   editUrl: string;
   open: boolean;
   onClose: () => void;
@@ -10,7 +14,7 @@ export interface ShareDialogProps {
 
 // 分享对话框：看树链接 + 私人编辑链接，各带一个复制按钮。原生 <dialog>，受控 open：
 // true → showModal()，false → close()；Escape / backdrop / × 关掉时通过 dialog 的 onClose 通知外面同步状态
-export const ShareDialog: React.FC<ShareDialogProps> = ({ viewUrl, editUrl, open, onClose }) => {
+export const ShareDialog: React.FC<ShareDialogProps> = ({ treeId, editKey, editUrl, returnedOrder, canBuy, open, onClose }) => {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current;
@@ -36,15 +40,8 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ viewUrl, editUrl, open
             ×
           </button>
         </header>
-        <p className="share-intro">Send your Christmas tree to someone special.</p>
-        <div className="share-box">
-          <label htmlFor="viewLink">View link</label>
-          <div className="share-value">
-            <input id="viewLink" data-link="view" readOnly value={viewUrl} />
-            <CopyButton value={viewUrl} label="Copy view link" />
-          </div>
-          <p className="hint">Anyone with this link can view your tree.</p>
-        </div>
+        <p className="share-intro">Each new view link costs CN¥0.99. Friends can open and forward it for free.</p>
+        {open && <SharePurchases treeId={treeId} editKey={editKey} returnedOrder={returnedOrder} canBuy={canBuy} />}
         <div className="share-box">
           <label htmlFor="editLink">Private edit link</label>
           <div className="share-value">

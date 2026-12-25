@@ -3,6 +3,7 @@
 // 编辑链接走 /edit/<id>（纯 index.html），不会把这个带 s-maxage 的 HTML 以空树的形态缓存到 CDN。
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { mayViewShare } from './shareAccess.js';
 import { dataStore } from './blob.js';
 import { TREE_ID_PATTERN, type TreeData } from '../utils/treeData.js';
 import { parseShareVersion, treePath, treeSharePath } from '../utils/treeRoute.js';
@@ -53,14 +54,20 @@ export async function treePage(request: Request): Promise<Response> {
   try {
     // id 格式不对的不查 store，直接当树不存在
     const tree = TREE_ID_PATTERN.test(id) ? ((await dataStore.getTree(id))?.tree ?? null) : null;
+    const ticket = url.searchParams.get('s');
+    if (tree && !(await mayViewShare(tree, url))) {
+      return new Response('This share link is unavailable.', { status: 404, headers: { 'Cache-Control': 'no-store' } });
+    }
     // Preview 内部回源也受访问保护，跟随重定向可能得到 HTTP 200 的登录页。
     // vercel-build 生成入口，includeFiles 将它与本函数一起打包。
     const html = await readFile(join(process.cwd(), 'dist', 'index.html'), 'utf8');
-    const path = shareVersion ? treeSharePath(id, shareVersion) : treePath(id);
+    const path = ticket ? `${treePath(id)}?s=${encodeURIComponent(ticket)}` :
+      shareVersion ? treeSharePath(id, shareVersion) : treePath(id);
     return new Response(injectOg(html, tree ? buildOgTags(tree, new URL(path, url).href) : ''), {
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': shareVersion ? 'no-store' : 'public, s-maxage=3600, stale-while-revalidate=86400',
+        'Referrer-Policy': 'no-referrer',
+        'Cache-Control': ticket || shareVersion ? 'no-store' : 'public, s-maxage=3600, stale-while-revalidate=86400',
       },
     });
   } catch {

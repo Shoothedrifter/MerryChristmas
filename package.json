@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:sandbox": "vite --mode alipay-sandbox",
     "build": "vite build",
     "vercel-build": "npm run build",
     "preview": "vite preview",
@@ -17,6 +18,7 @@
     "@react-three/fiber": "^9.4.2",
     "@react-three/postprocessing": "^3.0.4",
     "@vercel/blob": "^2.9.0",
+    "alipay-sdk": "^4.14.0",
     "postprocessing": "^6.38.0",
     "react": "^19.2.1",
     "react-dom": "^19.2.1",

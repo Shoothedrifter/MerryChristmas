@@ -2,6 +2,7 @@
 // handler 签名统一 (request: Request, ...) => Promise<Response>，本地 Vite middleware 和 Vercel Functions 共用。
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { TREE_ID_PATTERN, toPublicTree, validateTreeData, type StoredTree } from '../utils/treeData.js';
+import { mayViewShare } from './shareAccess.js';
 import { parseShareVersion } from '../utils/treeRoute.js';
 import { dataStore, photoStore } from './blob.js';
 import { HttpError, json } from './http.js';
@@ -43,7 +44,7 @@ export async function createTree(request: Request): Promise<Response> {
   const now = new Date().toISOString();
   const stored: StoredTree = {
     version: 1, id, seed: generateSeed(), title: '', to: '', from: '',
-    createdAt: now, updatedAt: now, frames: [], editKeyHash: hashEditKey(editKey),
+    createdAt: now, updatedAt: now, frames: [], sharePolicy: 'paid', editKeyHash: hashEditKey(editKey),
   };
   await dataStore.putTree(stored);
   return json(201, { tree: toPublicTree(stored), editKey }, { 'Cache-Control': 'no-store' });
@@ -52,7 +53,12 @@ export async function createTree(request: Request): Promise<Response> {
 /** GET /api/trees/:id：版本化分享链接和编辑请求读当前数据，基础观看链接可使用 CDN。 */
 export async function getTree(request: Request, id: string): Promise<Response> {
   const { tree, etag } = await loadTreeOr404(id);
-  const fresh = bearerToken(request) || parseShareVersion(new URL(request.url).search);
+  const url = new URL(request.url);
+  const key = bearerToken(request);
+  if (!(key && verifyEditKey(key, tree.editKeyHash)) && !(await mayViewShare(tree, url))) {
+    throw new HttpError(404, 'not_found');
+  }
+  const fresh = key || url.searchParams.has('s') || parseShareVersion(url.search);
   return json(200, { tree: toPublicTree(tree), etag }, {
     'Cache-Control': fresh ? 'no-store' : 'public, s-maxage=60, stale-while-revalidate=600',
   });
@@ -85,7 +91,10 @@ export async function saveTree(request: Request, id: string): Promise<Response> 
   // 分享链接用 updatedAt 标记版本，连着保存或跨实例时钟回拨也要生成新版本。
   const afterPrevious = new Date(Date.parse(current.updatedAt) + 1).getTime();
   const updatedAt = new Date(Math.max(Date.now(), Number.isFinite(afterPrevious) ? afterPrevious : 0)).toISOString();
-  const next: StoredTree = { ...data, createdAt: current.createdAt, updatedAt, editKeyHash: current.editKeyHash };
+  const next: StoredTree = {
+    ...current, ...data, createdAt: current.createdAt, updatedAt,
+    ...(!current.sharePolicy && { legacyShareUntil: current.legacyShareUntil ?? current.updatedAt }),
+  };
 
   // 未挂树的照片统一延时回收，避免保存结束时误删另一窗口刚重新挂上的照片。
   const { etag: newEtag } = await dataStore.putTree(next, etag);
@@ -135,6 +144,16 @@ export async function requestPhotoUpload(request: Request, id: string): Promise<
 export async function routeApi(request: Request): Promise<Response> {
   try {
     const { pathname } = new URL(request.url);
+    if (pathname === '/api/share-orders') {
+      if (request.method !== 'POST' && request.method !== 'GET') throw new HttpError(405, 'method_not_allowed');
+      const { shareOrders } = await import('./shareOrders.js');
+      return await shareOrders(request);
+    }
+    if (pathname === '/api/alipay-notify') {
+      if (request.method !== 'POST') throw new HttpError(405, 'method_not_allowed');
+      const { alipayNotify } = await import('./shareOrders.js');
+      return await alipayNotify(request);
+    }
     if (pathname === '/api/cron/cleanup-photos') {
       if (request.method === 'GET') return await cleanupOrphanPhotos(request);
       throw new HttpError(405, 'method_not_allowed');
@@ -152,8 +171,8 @@ export async function routeApi(request: Request): Promise<Response> {
     }
     throw new HttpError(405, 'method_not_allowed');
   } catch (e) {
-    if (e instanceof HttpError) return json(e.status, { error: e.code });
+    if (e instanceof HttpError) return json(e.status, { error: e.code }, { 'Cache-Control': 'no-store' });
     console.error(e);
-    return json(500, { error: 'internal' });
+    return json(500, { error: 'internal' }, { 'Cache-Control': 'no-store' });
   }
 }

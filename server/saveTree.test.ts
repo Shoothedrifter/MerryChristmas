@@ -32,7 +32,8 @@ const post = (init: RequestInit = {}) => req('POST', '/api/trees', { headers: { 
 beforeEach(() => { fake.reset(); vi.clearAllMocks(); });
 
 const created = async () => { const r = await routeApi(post()); expect(r.status).toBe(201); return (await r.json()) as { tree: TreeData; editKey: string }; };
-const currentEtag = async (id: string) => (await (await routeApi(req('GET', `/api/trees/${id}`))).json()).etag as string;
+const currentEtag = async (id: string, editKey: string) =>
+  (await (await routeApi(req('GET', `/api/trees/${id}`, { headers: { Authorization: `Bearer ${editKey}` } }))).json()).etag as string;
 const save = (tree: TreeData, editKey: string, ifMatch?: string) => {
   const headers: Record<string, string> = { Authorization: `Bearer ${editKey}` };
   if (ifMatch) headers['If-Match'] = ifMatch;
@@ -71,13 +72,13 @@ describe('PUT /api/trees/:id', () => {
   it('不带 If-Match → 200；etag 带引号和不带引号等价（Review Focus 2）', async () => {
     const { tree, editKey } = await created();
     expect((await save({ ...tree, title: 'no-header' }, editKey)).status).toBe(200);
-    const etag = await currentEtag(tree.id);
+    const etag = await currentEtag(tree.id, editKey);
     expect(etag).toMatch(/^"e\d+"$/);
     expect((await save({ ...tree, title: 'bare' }, editKey, etag.replace(/"/g, ''))).status).toBe(200);
   });
   it('body 校验失败（title 超长 / JSON 坏 / photoUrl 指向别的树）→ 400 invalid_tree（Review Focus 1）', async () => {
     const { tree, editKey } = await created();
-    const etag = await currentEtag(tree.id);
+    const etag = await currentEtag(tree.id, editKey);
     expect((await save({ ...tree, title: 'x'.repeat(61) }, editKey, etag)).status).toBe(400);
     const bad = await routeApi(req('PUT', `/api/trees/${tree.id}`, { headers: { Authorization: `Bearer ${editKey}`, 'If-Match': etag }, body: '{not json' }));
     expect(bad.status).toBe(400);

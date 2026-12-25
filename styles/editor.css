@@ -1261,3 +1261,29 @@
     animation: none !important;
   }
 }
+
+.editor-root .share-orders {
+  margin-bottom: 14px;
+}
+.editor-root [data-share-dialog] .dialog-body {
+  box-sizing: border-box;
+}
+.editor-root .order-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.editor-root .order-label,
+.editor-root .order-message {
+  margin: 6px 0 10px;
+  color: #e6d3ad;
+  font-size: 14px;
+}
+.editor-root .order-message .copy,
+.editor-root .buy-share {
+  margin-top: 10px;
+}
+.editor-root .checkout-tab {
+  color: #e6d3ad;
+  text-decoration: underline;
+}

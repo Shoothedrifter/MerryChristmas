@@ -5,13 +5,15 @@ import type { FrameStyle } from '../utils/photoFrameStyle';
 import { normalizeDeck } from '../utils/deckOrder';
 import type { UploadReport } from '../utils/photoUpload';
 import { PhotoDeck, type PhotoSize, type PhotoSizes } from './PhotoDeck';
+import { returnOrderId } from '../services/shareOrderApi';
 import { ShareDialog } from './ShareDialog';
 import { MemoryDialog } from './MemoryDialog';
 
 export interface EditorPanelProps {
   tree: TreeData;
   status: SaveStatus;
-  viewUrl: string | null;
+  saved: boolean;
+  editKey: string;
   editUrl: string;
   /** title / to / from / frames */
   onChange: (patch: Partial<TreeData>) => void;
@@ -43,7 +45,7 @@ const summarizeUpload = (report: UploadReport): string[] => {
 };
 
 // 编辑面板：标题 / 署名字段 + 照片卡片堆 + 底部按钮。样式在 styles/editor.css（class 名跟原型一致）
-export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl, editUrl, onChange, onRetry, onReload, onPreview, onBackToEditor, onUploadPhotos, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
+export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, saved, editKey, editUrl, onChange, onRetry, onReload, onPreview, onBackToEditor, onUploadPhotos, onReorder, onRemove, onMessage, onFrameStyle, hidden }) => {
   // deck 的视觉顺序和前卡：纯 UI 状态，每次渲染从 tree.frames 规范化（删掉的剔掉、新加的排末尾）
   const [deckOrder, setDeckOrder] = useState<string[]>(() => tree.frames.map((f) => f.id));
   const [activeId, setActiveId] = useState<string | null>(() => deckOrder[0] ?? null);
@@ -105,8 +107,16 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
   const [dragging, setDragging] = useState(false);
 
   // 分享对话框的开关；预览模式右上角的 Share 打开的是同一个
-  const [shareOpen, setShareOpen] = useState(false);
-  const canShare = viewUrl !== null && !busy;
+  const [returnedOrder, setReturnedOrder] = useState(() => returnOrderId(window.location.search));
+  const [shareOpen, setShareOpen] = useState(returnedOrder !== null);
+  const canShare = saved && !busy;
+  const closeSharing = () => {
+    setShareOpen(false);
+    if (returnedOrder) {
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.hash);
+      setReturnedOrder(null);
+    }
+  };
   const shareFailed = status === 'error' || status === 'conflict' || status === 'photo-unavailable';
   const shareHint = busy ? 'Uploading photos…' : shareFailed ? 'Return to the editor to finish saving.' : 'Waiting for changes to save…';
   // 灯箱（Photo cards）：从正在看的那张开始，没在看的就第一张
@@ -294,7 +304,8 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, viewUrl,
 
       {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share / 底部 Photo cards 也要能打开它们 */}
       <MemoryDialog frames={tree.frames} startIndex={memoryStart} sizes={sizes} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
-      <ShareDialog viewUrl={viewUrl ?? ''} editUrl={editUrl} open={shareOpen && canShare} onClose={() => setShareOpen(false)} />
+      <ShareDialog treeId={tree.id} editKey={editKey} editUrl={editUrl} returnedOrder={returnedOrder}
+        canBuy={canShare} open={shareOpen} onClose={closeSharing} />
     </>
   );
 };

@@ -42,6 +42,9 @@ export interface TreeData {
 // Blob 里存的形状：比对外的多一个编辑密钥的 hash，永远不返回给前端
 export interface StoredTree extends TreeData {
   editKeyHash: string;
+  /** 旧记录没有策略字段；上线前的观看链接继续可用。 */
+  sharePolicy?: 'paid';
+  legacyShareUntil?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -117,7 +120,7 @@ export function validateTreeData(input: unknown): TreeData | null {
 
 /** 去掉 editKeyHash，给 API 响应用 */
 export function toPublicTree(stored: StoredTree): TreeData {
-  const { editKeyHash: _omit, ...rest } = stored;
+  const { editKeyHash: _key, sharePolicy: _policy, legacyShareUntil: _until, ...rest } = stored;
   return rest;
 }
 

@@ -44,9 +44,12 @@ export async function createTree(): Promise<CreateTreeResult> {
 }
 
 /** 编辑器和新分享链接都需要读到刚落库的数据。 */
-export async function getTree(id: string, editKey?: string, shareVersion?: string): Promise<TreeResult> {
+export async function getTree(id: string, editKey?: string, shareVersion?: string, ticket?: string): Promise<TreeResult> {
   const headers: Record<string, string> = editKey ? { Authorization: `Bearer ${editKey}` } : {};
-  const query = shareVersion === undefined ? '' : `?v=${encodeURIComponent(shareVersion)}`;
+  const params = new URLSearchParams();
+  if (shareVersion !== undefined) params.set('v', shareVersion);
+  if (ticket !== undefined) params.set('s', ticket);
+  const query = params.size ? `?${params}` : '';
   return parse(await fetch(`/api/trees/${id}${query}`, { headers }));
 }
 
