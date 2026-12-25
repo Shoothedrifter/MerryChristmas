@@ -13,6 +13,12 @@ export function isFrameStyle(v: unknown): v is FrameStyle {
 
 // 树 id：randomBytes(9) 的 base64url，正好 12 字符
 export const TREE_ID_PATTERN = /^[A-Za-z0-9_-]{12}$/;
+
+/** 老编辑页和本地草稿可能存有 Blob 压缩响应的弱标签，只兼容已知的同一对象版本。 */
+export function sameTreeRevision(left: string, right: string): boolean {
+  const normalize = (tag: string) => tag.replace(/^W\/("[0-9a-f]{32}")$/i, '$1').replace(/^"|"$/g, '');
+  return normalize(left) === normalize(right);
+}
 // 相框 id：随机 6 字节的 base64url，正好 8 字符
 export const FRAME_ID_PATTERN = /^[A-Za-z0-9_-]{8}$/;
 
@@ -42,6 +48,9 @@ export interface TreeData {
 // Blob 里存的形状：比对外的多一个编辑密钥的 hash，永远不返回给前端
 export interface StoredTree extends TreeData {
   editKeyHash: string;
+  /** 旧记录没有策略字段；上线前的观看链接继续可用。 */
+  sharePolicy?: 'paid';
+  legacyShareUntil?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
@@ -117,7 +126,7 @@ export function validateTreeData(input: unknown): TreeData | null {
 
 /** 去掉 editKeyHash，给 API 响应用 */
 export function toPublicTree(stored: StoredTree): TreeData {
-  const { editKeyHash: _omit, ...rest } = stored;
+  const { editKeyHash: _key, sharePolicy: _policy, legacyShareUntil: _until, ...rest } = stored;
   return rest;
 }
 

@@ -35,7 +35,20 @@ describe('server/blob.ts', () => {
   it('getTree：private + useCache: false 读 trees/<id>.json，返回 { tree, etag }', async () => {
     vi.mocked(get).mockResolvedValue({ blob: { url: 'u', etag: '"e1"' }, stream: new Blob([JSON.stringify(tree)]).stream() } as never);
     expect(await dataStore.getTree(tree.id)).toEqual({ tree, etag: '"e1"' });
-    expect(get).toHaveBeenCalledWith('trees/AbCdEfGhIjKl.json', { access: 'private', token: 'tok-data', useCache: false });
+    expect(get).toHaveBeenCalledWith('trees/AbCdEfGhIjKl.json', {
+      access: 'private', token: 'tok-data', useCache: false, headers: { 'Accept-Encoding': 'identity' },
+    });
+  });
+  it('照片增多后仍返回可直接用于条件写入的原始 ETag', async () => {
+    const large = { ...tree, frames: Array.from({ length: 4 }, (_, i) => ({
+      id: 'frame00' + i, slot: i, photoUrl: `https://s.public.blob.vercel-storage.com/photos/${tree.id}/frame00${i}.jpg`,
+      message: '圣诞快乐'.repeat(50),
+    })) };
+    vi.mocked(get).mockImplementation(async (_path, options) => ({
+      blob: { etag: new Headers(options.headers).get('accept-encoding') === 'identity' ? '"e1"' : 'W/"e1"' },
+      stream: new Blob([JSON.stringify(large)]).stream(),
+    } as never));
+    expect(await dataStore.getTree(tree.id)).toEqual({ tree: large, etag: '"e1"' });
   });
   it('getTree：blob 不存在（get 返回 null）→ null', async () => {
     vi.mocked(get).mockResolvedValue(null);
@@ -81,7 +94,9 @@ describe('server/blob.ts', () => {
     const path = 'maintenance/photo-cleanup-cursor.json';
     vi.mocked(get).mockResolvedValue({ blob: { etag: '"e1"' }, stream: new Blob(['"cursor"']).stream() } as never);
     expect(await dataStore.getPhotoCleanupCursor()).toBe('cursor');
-    expect(get).toHaveBeenCalledExactlyOnceWith(path, { access: 'private', token: 'tok-data', useCache: false });
+    expect(get).toHaveBeenCalledExactlyOnceWith(path, {
+      access: 'private', token: 'tok-data', useCache: false, headers: { 'Accept-Encoding': 'identity' },
+    });
     await dataStore.setPhotoCleanupCursor(null);
     expect(put).toHaveBeenCalledExactlyOnceWith(path, 'null', {
       access: 'private', token: 'tok-data', allowOverwrite: true, contentType: 'application/json',

@@ -38,6 +38,16 @@ describe('纯函数', () => {
 });
 
 describe('treePage', () => {
+  it('新树未经签发的地址不能读取分享预览', async () => {
+    fake.tree = { ...base, sharePolicy: 'paid', title: 'Private message' };
+    for (const query of ['', '&s=invalid']) {
+      const r = await treePage(new Request(page().url + query));
+      expect(r.status).toBe(404);
+      expect(r.headers.get('cache-control')).toBe('no-store');
+      expect(await r.text()).not.toContain('Private message');
+    }
+  });
+
   it('受保护的 Preview 即使会把回源重定向到 HTTP 200 登录页，也使用同部署的应用入口', async () => {
     const appScript = '<script type="module" src="/assets/index-preview.js"></script>';
     fake.readFile.mockResolvedValueOnce(TEMPLATE.replace('</head>', `${appScript}</head>`));

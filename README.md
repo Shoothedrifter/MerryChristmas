@@ -61,7 +61,7 @@ Browsers only expose the camera in a secure context, so open the app through `lo
 | `npm run typecheck` | Type-check the project in strict mode |
 | `npm test` | Run the unit tests |
 
-The unit tests cover the pure logic in `services/`, `utils/` and `server/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle distribution and attributes, the spiral and framing math, ornament placement and pointer state; the tree data model and validation, routing and page access, frame slots and photo frame geometry, upload planning and auto-save; and the API handlers, key hashing, Blob wrappers and the share-card page. Only the Blob SDK and MediaPipe are mocked — everything else runs for real. The rendering layer and `services/composePhotoFrame.ts` (canvas) have no tests and are verified in the browser.
+The unit tests cover the pure logic in `services/`, `utils/` and `server/`: hand geometry, the vision service's start-up and fallback behavior, smoothing, particle distribution and attributes, the spiral and framing math, ornament placement and pointer state; the tree data model and validation, routing and page access, frame slots and photo frame geometry, upload planning and auto-save; and the API handlers, key hashing, Blob wrappers and the share-card page. Tests substitute external services at the Blob, Alipay and MediaPipe boundaries. The rendering layer and `services/composePhotoFrame.ts` (canvas) have no tests and are verified in the browser.
 
 ## Project Structure
 
@@ -109,7 +109,7 @@ components/
   EditorPanel.tsx           Editor panel: title / to / from / photos, autosave status
   PhotoDeck.tsx             Photo card stack in the editor
   MemoryDialog.tsx          "Photo cards" dialog in preview mode
-  ShareDialog.tsx           View link + private edit link, each with a copy button
+  ShareDialog.tsx           Buy a share link, recover an order, or copy a view or private edit link
   CopyButton.tsx            Copy to clipboard: navigator.clipboard, falling back to execCommand
   useAutoSave.ts            Binds createAutoSave to React state
   FilmGrain.tsx             Faint noise overlay on top of the canvas and UI
@@ -160,7 +160,47 @@ For local development: `npx vercel login` → `npx vercel link` → `npx vercel 
 
 ### Links
 
-The link to share with friends is `/t/<id>`. The edit link is `/edit/<id>#k=<key>` — keep it to yourself; anyone who has it can edit the tree.
+New share links cost CNY 0.99 each and include a server-issued ticket. Legacy URLs at `/t/<id>` continue to work for existing trees. The edit link is `/edit/<id>#k=<key>` — keep it to yourself; anyone who has it can edit the tree.
+
+### 个人支付宝网页收款
+
+#### 正式收款上线待办
+
+- [x] 已为 `OpenApp_969036_FN1p` 在 Vercel Production 配置 `ALIPAY_ENV`、`ALIPAY_ORIGIN`、`ALIPAY_APP_ID`、`ALIPAY_SELLER_ID` 和 `ALIPAY_PUBLIC_KEY`。
+- [ ] 由项目所有者在 Vercel Production 添加 `ALIPAY_PRIVATE_KEY`，开启 Sensitive，私钥只填入 Vercel。
+- [ ] 六项配置就绪后发布含支付代码的版本，验证公网通知地址，并用另一支付宝账号实付 0.99 元，核对到账、观看链接签发和旧链接免费访问。
+
+本地沙箱联调时，先由支付宝官方技能把沙箱资料保存到项目根目录的 `.alipay-sandbox.json`，再运行 `npm run dev:sandbox` 并打开 `http://127.0.0.1:3000/create`。这个命令仅监听本机，服务端从文件读取商户沙箱参数，保留现有 Blob 配置。支付回跳到同一地址的编辑器，由服务端查单确认付款。若端口被占用，可运行 `ALIPAY_SANDBOX_PORT=39762 npm run dev:sandbox`，打开 `http://127.0.0.1:39762/create`，付款回跳会使用相同端口。日常开发、生产构建和 Vercel Functions 沿用环境变量。
+
+1. 用收款人的个人支付宝登录[官方接入向导](https://aipay.alipay.com/open-flow/products?accessMode=agent&product=vibe-pay)，选择个人身份、Vibe Pay 网页应用、页面引导接入。在本人账户下完成实名认证、应用及网站资料、收款产品签约，确认收款主体与结算信息。能否开通及域名材料以该账户页面为准。
+2. 在已签约的正式应用里配置 RSA2 公钥模式。将应用公钥交给支付宝，保存该应用对应的支付宝公钥。应用私钥始终留在商户侧。准备正式应用的 APPID 和签约卖家 UID（PID），后者是收款主体的数字编号。
+3. 打开 Vercel 项目的 **Settings → Environment Variables**，将下表变量加到 **Production**。两个 Blob store 也要已连接。应用私钥设为 Sensitive。使用沙箱时给单独的环境配置全套沙箱值。本地更换支付宝配置后，请停止并重新启动 dev server。
+
+   | 变量 | 生产值 |
+   |---|---|
+   | `ALIPAY_ENV` | `production` |
+   | `ALIPAY_ORIGIN` | 用户打开编辑器的正式 HTTPS 站点根地址，例如 `https://tree.example.com` |
+   | `ALIPAY_APP_ID` | 已开通网页收款的正式应用 APPID |
+   | `ALIPAY_SELLER_ID` | 与应用签约的个人支付宝卖家 UID |
+   | `ALIPAY_PRIVATE_KEY` | 此应用的 RSA2 应用私钥，PKCS8 格式 |
+   | `ALIPAY_PUBLIC_KEY` | 支付宝为该应用提供的支付宝公钥，用于验签 |
+
+4. 将含支付代码的版本部署到绑定域名的 Production。变更环境变量后需重新部署。用户从该域名发起购买，支付返回该域名下的编辑页。异步通知地址为 `<ALIPAY_ORIGIN>/api/alipay-notify`，必须允许支付宝从公网直接 POST。启用 Vercel Authentication 的预览地址无法直接接收通知。
+5. 真实验收时，用收款方以外的付款账户，在网站编辑器生成一条新链接，先在支付宝收银台核对收款人和 **¥0.99**，再确认付款。回到编辑器复制链接，用无痕浏览器打开。刷新原订单应取回同一条链接。到收款方账单核对交易号和金额，再确认一条上线前发出的链接仍可免费打开。
+
+商品价格由服务端指定。支付结果以验签通过的异步通知或主动查单为准，编辑器的回跳仅用于找回订单。同一笔已付款订单只交付一条观看链接。页面支付、查单和通知字段见[支付宝网页收款接入指南](https://aipay.alipay.com/docs/vibe-pay/ai-web-app-payment-qianyi/ai-web-app-payment-integration-guide.html)。
+
+#### 商户关单与整单退款
+
+商户可在已安装开发依赖的受控服务器运行下列命令。进程环境需配置该环境的支付宝凭据和私有订单存储访问权限。将 `ORDER_ID` 设为目标商户订单号，选择对应操作。
+
+```sh
+node scripts/share-order.mjs close "$ORDER_ID"
+node scripts/share-order.mjs refund "$ORDER_ID"
+node scripts/share-order.mjs refund-query "$ORDER_ID"
+```
+
+关单前会查询原交易，只关闭支付宝确认待付的订单。每个已付订单可以整单退 ¥0.99，一笔订单对应固定退款请求号。确认全额退款后，该订单签发的观看链接立即失效。遇到超时或 `refund_unconfirmed` 时，等至少 10 秒后对原订单执行 `refund-query`，确认该次退款和权益回收结果。
 
 ### Access from mainland China
 

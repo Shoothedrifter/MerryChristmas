@@ -54,9 +54,11 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 
 **路由与密钥**：`parseRoute(pathname, hash)` 四选一——首页、`/create`、观看 `/t/<id>`、编辑 `/edit/<id>#k=<key>`。编辑密钥放 hash：不随请求发给服务器、不进访问日志；页面读到后立刻 `replaceState` 抹掉，并存进 localStorage（`merry:edit-key:<id>`）。
 
-**观看链接 vs 编辑链接**：`/t/<id>` 对任何人永远是观看页——hash 里带 `#k=` 也不认、不存。`/edit/<id>` 才进编辑器（没有 `#k=` 就读 localStorage，都没有就降级成观看页）。决策在纯函数 `resolveTreePageAccess` 里。
+**观看链接与编辑链接**：`/t/<id>` 对任何人永远是观看页——hash 里带 `#k=` 也不认、不存。`/edit/<id>` 才进编辑器（没有 `#k=` 就读 localStorage，都没有就降级成观看页）。决策在纯函数 `resolveTreePageAccess` 里。
 
-**鉴权模型**：没有账号，持链接即持权限。服务端只存 editKey 的 sha-256 hash，比对走 `timingSafeEqual`。`PUT /api/trees/:id` 和发上传 token 要 `Authorization: Bearer <key>` 且校验通过；`GET /api/trees/:id` 不校验，只据此决定回 `Cache-Control: no-store` 还是 `public, s-maxage=60, stale-while-revalidate=600`。"进编辑器"的门只在客户端，服务端只保护写操作。
+**鉴权模型**：没有账号，持链接即持权限。服务端只存 editKey 的 sha-256 hash，比对走 `timingSafeEqual`。`PUT /api/trees/:id` 和发上传 token 要 `Authorization: Bearer <key>` 且校验通过。`GET /api/trees/:id` 和 `/t/:id` 的 OG 卡片共用 `server/shareAccess.ts`：新树的匿名访问须提供已付款订单签发的 `?s=`；编辑者凭有效密钥可读。旧树保留基础地址和上线前的版本化分享链接。
+
+**网页收款**：每生成一个新观看链接收 0.99 元。支付宝网页支付、异步通知验签及查单在 `server/alipay.ts`，订单存在私有 Blob。每笔订单使用同一个商户订单号，确认到账后用 ETag 条件写入签发结果。正式收款的环境配置见 README「个人支付宝网页收款」。
 
 **API 只写一份**：handler 签名统一 `(request: Request) => Promise<Response>`。线上：`api/*.ts` 把 `routeApi` 按方法名导出给 Vercel Functions。本地：`server/devApi.ts` 的 `merryApiPlugin` 拦下 dev server 的 `/api/*`，转成 `Request` 直接调 `routeApi`。`server/devEnv.ts` 把 `.env.local` 读进 `process.env` 给 handler 用（token 不进浏览器，Vite 只把 `VITE_` 前缀的变量打进客户端）。
 
@@ -107,7 +109,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 
 - **`api/*.ts` 只导出具名 HTTP 方法**（`export const GET = routeApi`）。`"type": "module"` 的 ESM Functions 把 `export default` 一律当 Node 的 `(req, res)` 调，返回的 `Response` 被丢掉、请求挂到超时。
 - Vercel 给 `public/` 下无 hash 的静态文件 `Cache-Control: max-age=0, must-revalidate`，每个新 `<img>` 都发一次 304；且 Chrome memory cache 按 cors / no-cors 分开存，three `ImageLoader` 加载过的图普通 `<img>` 复用不了。要在 DOM 里立刻可用的图用 `<link rel=preload as=image>`（见 `TreeStage` 里的相框 preload）。
-- 匿名 `GET /api/trees/:id` 有 60 秒 CDN 缓存，刚改完用观看页看可能还是旧的；带 Bearer 的 GET 回 `no-store`。
+- 旧树的基础观看链接有 60 秒 CDN 缓存。已签发的链接、版本化链接和带有效 Bearer 的 GET 回 `no-store`。
 - `index.html` 的 Tailwind 走 CDN、字体走 Google Fonts，页面要联网；Tailwind CDN 官方不推荐生产用。
 - 编辑页面板的 `backdrop-filter` + 滚动 + fixed canvas 在 Safari 上没目检过。
 - `.superpowers/` 是本地工作流状态目录，不进 git。

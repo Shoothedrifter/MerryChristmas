@@ -25,6 +25,10 @@ dist-ssr
 docs/
 .vercel
 .env*
+/.alipay-sandbox.json
+/.alipay-sandbox.*
 
 # .env.example 要进 git（告诉后来的人要配哪些变量），其余 .env* 都忽略
 !.env.example
+/.alipay-sandbox.json
+/.alipay-sandbox.*

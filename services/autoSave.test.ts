@@ -153,6 +153,15 @@ describe('createAutoSave', () => {
     await tick();
     expect(save).toHaveBeenCalledWith(named('ab'), '"e1"');
   });
+  it('用同一版本的强 ETag 恢复旧压缩响应留下的未保存草稿', async () => {
+    const tag = '"0123456789abcdef0123456789abcdef"';
+    const draft = { tree: named('刚上传的照片和祝福'), etag: 'W/' + tag };
+    const a = mk({ draft }, base, tag);
+    a.treeChanged(a.initialTree);
+    await tick();
+    expect(save).toHaveBeenCalledExactlyOnceWith(draft.tree, tag);
+    expect(statuses.at(-1)).toBe('saved');
+  });
 
   it('服务器已有其他修改时恢复草稿并进入冲突态，用户明确重载前不自动覆盖', async () => {
     const draft: AutoSaveDraft = { tree: named('ab'), etag: '"e0"', submitted: named('a') };

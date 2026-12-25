@@ -33,6 +33,11 @@ describe('treeApi', () => {
     expect(lastCall()[0]).toBe(`/api/trees/${tree.id}?v=2026-12-23T00%3A00%3A01.000Z`);
     expect(new Headers(lastCall()[1].headers).has('authorization')).toBe(false);
   });
+  it('已购观看链接向服务端传递签发凭据', async () => {
+    vi.stubGlobal('fetch', respond(200, { tree, etag: '"e1"' }));
+    await getTree(tree.id, undefined, undefined, 'order.token');
+    expect(lastCall()[0]).toBe(`/api/trees/${tree.id}?s=order.token`);
+  });
   it('saveTree → PUT，Authorization + If-Match + JSON；keepalive 透传', async () => {
     vi.stubGlobal('fetch', respond(200, { tree: { ...tree, title: 'x' }, etag: '"e2"' }));
     const r = await saveTree(tree, '"e1"', 'secret');
