@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRoute, parseShareVersion, resolveTreePageAccess, treeEditPath, treePath, treeSharePath } from './treeRoute';
+import { isOwnerGiftMode, parseRoute, parseShareVersion, resolveTreePageAccess, treeEditPath, treePath, treeSharePath } from './treeRoute';
 
 describe('parseRoute', () => {
   it('/ 和未知路径 → home', () => {
@@ -35,6 +35,13 @@ describe('parseRoute', () => {
 });
 
 describe('treePath / treeEditPath', () => {
+  it('只在指定入口启用站主兑换，编辑地址仅传递入口标记，密钥留在片段内', () => {
+    expect(isOwnerGiftMode('?owner=1')).toBe(true);
+    expect(isOwnerGiftMode('?owner=0')).toBe(false);
+    expect(isOwnerGiftMode('')).toBe(false);
+    expect(treeEditPath('abc', 'a+b=', '?owner=1&order=old')).toBe('/edit/abc?owner=1#k=a%2Bb%3D');
+    expect(treeEditPath('abc', 'key', '?owner=0')).toBe('/edit/abc#k=key');
+  });
   it('观看链接和编辑链接的形状', () => {
     expect(treePath('abc')).toBe('/t/abc');
     expect(treeEditPath('abc', 'a+b=')).toBe('/edit/abc#k=a%2Bb%3D');

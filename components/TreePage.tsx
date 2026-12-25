@@ -143,7 +143,7 @@ const TreeEditor: React.FC<TreeEditorProps> = ({ id, initialTree, initialEtag, e
           status={auto.status}
           saved={auto.savedAt !== null}
           editKey={editKey}
-          editUrl={window.location.origin + treeEditPath(id, editKey)}
+          editUrl={window.location.origin + treeEditPath(id, editKey, window.location.search)}
           onChange={auto.update}
           onRetry={auto.retry}
           onReload={onReload}

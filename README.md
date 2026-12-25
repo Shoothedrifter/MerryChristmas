@@ -190,6 +190,12 @@ New share links cost CNY 0.99 each and include a server-issued ticket. Legacy UR
 
 商品价格由服务端指定。支付结果以验签通过的异步通知或主动查单为准，编辑器的回跳仅用于找回订单。同一笔已付款订单只交付一条观看链接。页面支付、查单和通知字段见[支付宝网页收款接入指南](https://aipay.alipay.com/docs/vibe-pay/ai-web-app-payment-qianyi/ai-web-app-payment-integration-guide.html)。
 
+#### 站主赠送观看链接
+
+站主打开 `/create?owner=1` 建树。已有树可在原编辑地址加上 `?owner=1`，保留地址末尾已有的 `#k=…`。保存后打开 Share，输入站主兑换码，复制生成的观看链接发给朋友。朋友可直接打开和转发。每棵树只签发一条赠送链接，重复兑换可找回同一条。普通编辑器保留 0.99 元支付宝购买入口。
+
+服务端用 `OWNER_GIFT_CODE_SHA256` 校验兑换码。用密码生成器生成高强度随机码，只把其 SHA-256 摘要（64 位小写十六进制）配置到对应的 Vercel 环境。删除变量并重新部署即可关闭新兑换；此前已发出的观看链接继续有效。
+
 #### 商户关单与整单退款
 
 商户可在已安装开发依赖的受控服务器运行下列命令。进程环境需配置该环境的支付宝凭据和私有订单存储访问权限。将 `ORDER_ID` 设为目标商户订单号，选择对应操作。

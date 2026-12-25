@@ -15,7 +15,7 @@ export const CreateTree: React.FC = () => {
     inFlight.current = true;
     createTree()
       // replace 不留历史：在编辑页按返回不会回到 /create 再建一棵
-      .then(({ tree, editKey }) => window.location.replace(treeEditPath(tree.id, editKey)))
+      .then(({ tree, editKey }) => window.location.replace(treeEditPath(tree.id, editKey, window.location.search)))
       .catch((e: unknown) => {
         console.error(e);
         setError(e);

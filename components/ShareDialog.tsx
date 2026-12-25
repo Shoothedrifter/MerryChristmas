@@ -1,6 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { CopyButton } from './CopyButton';
+import { OwnerGift } from './OwnerGift';
 import { SharePurchases } from './SharePurchases';
+import { isOwnerGiftMode } from '../utils/treeRoute';
 
 export interface ShareDialogProps {
   treeId: string;
@@ -16,6 +18,7 @@ export interface ShareDialogProps {
 // true → showModal()，false → close()；Escape / backdrop / × 关掉时通过 dialog 的 onClose 通知外面同步状态
 export const ShareDialog: React.FC<ShareDialogProps> = ({ treeId, editKey, editUrl, returnedOrder, canBuy, open, onClose }) => {
   const ref = useRef<HTMLDialogElement>(null);
+  const ownerMode = isOwnerGiftMode(window.location.search);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -40,7 +43,11 @@ export const ShareDialog: React.FC<ShareDialogProps> = ({ treeId, editKey, editU
             ×
           </button>
         </header>
-        <p className="share-intro">Each new view link costs CN¥0.99. Friends can open and forward it for free.</p>
+        <p className="share-intro">
+          {ownerMode ? 'Redeem your gift code or buy a view link for CN¥0.99.' : 'Each new view link costs CN¥0.99.'}
+          {' '}Friends can open and forward it for free.
+        </p>
+        {ownerMode && <OwnerGift treeId={treeId} editKey={editKey} canRedeem={canBuy} open={open} />}
         {open && <SharePurchases treeId={treeId} editKey={editKey} returnedOrder={returnedOrder} canBuy={canBuy} />}
         <div className="share-box">
           <label htmlFor="editLink">Private edit link</label>

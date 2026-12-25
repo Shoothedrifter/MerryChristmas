@@ -113,7 +113,9 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, saved, e
   const closeSharing = () => {
     setShareOpen(false);
     if (returnedOrder) {
-      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.hash);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('order');
+      window.history.replaceState(window.history.state, '', url);
       setReturnedOrder(null);
     }
   };
