@@ -46,6 +46,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 | 页面路由、观看 / 编辑的判定 | `utils/treeRoute.ts`（`parseRoute`、`resolveTreePageAccess`）→ `App.tsx` → `components/TreePage.tsx` |
 | 树的数据字段和上限 | `utils/treeData.ts`（前端表单和服务端 PUT 共用一份 `validateTreeData`） |
 | 3D 舞台上的东西 | `components/Scene.tsx`、`components/TreeStage.tsx`（观看 / 编辑按 `variant` 分叉） |
+| 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交 |
 | API 行为 | `server/handlers.ts` 的 `routeApi`（按路径 + 方法分发）；`api/*.ts` 不写逻辑 |
 | 相框 | 几何在 `utils/photoFrameStyle.ts`，3D 在 `components/PhotoFrames.tsx`，DOM 在 `components/FramedPhotoDom.tsx`，三处共用一份几何 |
 | 粒子 / 构图的数值 | `utils/particleConstants.ts`（GLSL 通过模板字符串引用，改一处 shader 跟着变）、`utils/framing.ts` |

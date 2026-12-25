@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSeededRandom } from './seededRandom';
 import { generateTreeParticles, type ParticleKind } from './particleDistribution';
-import { MAX_BRIGHTNESS, PALETTE, TRUNK_BRIGHTNESS, buildTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
+import { MAX_BRIGHTNESS, PALETTE, TRUNK_BRIGHTNESS, buildTreePointAttributes, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
 
 const N = 20000;
 const tally = (kind: ParticleKind, along: number) => {
@@ -12,6 +12,26 @@ const tally = (kind: ParticleKind, along: number) => {
   return c;
 };
 const goldShare = (c: Record<PaletteKey, number>) => (c.gold + c.warmWhite) / N;
+
+describe('generateTreePointAttributes', () => {
+  it('同一棵记忆树独立加载时，粒子位置、颜色、散开方向和动画相位都一致', () => {
+    const first = generateTreePointAttributes(32, 0);
+    expect(generateTreePointAttributes(32, 0)).toEqual(first);
+  });
+
+  it('不同种子生成各自的粒子布局与动画', () => {
+    const first = generateTreePointAttributes(32, 42);
+    const second = generateTreePointAttributes(32, 43);
+    expect(second.position).not.toEqual(first.position);
+    expect(second.aColor).not.toEqual(first.aColor);
+    expect(second.aExplodeDir).not.toEqual(first.aExplodeDir);
+    expect(second.aRandom).not.toEqual(first.aRandom);
+  });
+
+  it('首页未提供种子时每次仍生成随机布局', () => {
+    expect(generateTreePointAttributes(32).position).not.toEqual(generateTreePointAttributes(32).position);
+  });
+});
 
 describe('pickPaletteKey', () => {
   it('trunk / fill 恒为对应色', () => {

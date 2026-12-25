@@ -1,7 +1,8 @@
 // 把 TreeParticle[] 变成粒子云 shader 要的四个 attribute（typed array，一次上传）。
 import * as THREE from 'three';
 import { EXPLODE_MAX, EXPLODE_MIN } from './particleConstants';
-import type { ParticleKind, TreeParticle } from './particleDistribution';
+import { generateTreeParticles, type ParticleKind, type TreeParticle } from './particleDistribution';
+import { createSeededRandom } from './seededRandom';
 
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
 
@@ -24,6 +25,12 @@ export interface TreePointAttributes {
   aExplodeDir: Float32Array; // 散开位移向量 xyz（单位方向 × 距离 5–15）
   aColor: Float32Array; // 线性空间基色 rgb
   aRandom: Float32Array; // x 噪声相位、y 闪烁相位、z 粒径系数 0.5–1.5、w 散开延迟 0–1
+}
+
+export function generateTreePointAttributes(count: number, seed?: number): TreePointAttributes {
+  // 粒子独占一条随机序列，重建粒子几何时不会推进礼物或相框的布局。
+  const random = seed === undefined ? Math.random : createSeededRandom(seed);
+  return buildTreePointAttributes(generateTreeParticles(count, random), random);
 }
 
 // 金色 / 暖白的概率沿枝条从 10%（树干侧）线性升到 40%（枝梢）
