@@ -111,3 +111,20 @@ describe('FRAME_STYLES / isFrameStyle', () => {
     expect(isFrameStyle(undefined)).toBe(false);
   });
 });
+
+describe('style 字段', () => {
+  it('合法的 style 保留', () => {
+    expect(validateTreeData({ ...valid(), style: 'classic' })?.style).toBe('classic');
+  });
+  it('非法的 style 只丢字段，树照旧合法', () => {
+    const tree = validateTreeData({ ...valid(), style: 'nope' });
+    expect(tree).not.toBeNull();
+    expect(tree).not.toHaveProperty('style');
+  });
+  it('style 不是字符串也只丢字段', () => {
+    expect(validateTreeData({ ...valid(), style: 1 })).not.toHaveProperty('style');
+  });
+  it('没有 style 的旧树不写字段', () => {
+    expect(validateTreeData(valid())).not.toHaveProperty('style');
+  });
+});

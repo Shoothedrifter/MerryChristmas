@@ -1,5 +1,7 @@
 // 树的数据模型与校验：前端（表单）和服务端（PUT body、Blob 里读出来的 JSON）共用同一份规则，
 // 任何一边收到 unknown 都先过 validateTreeData，不合法就当没有。
+// server/*.ts 以 '../utils/treeData.js' 引这个文件、Vercel ESM Functions 不解析扩展名，所以这里的本地 import 也要带 .js（tsc / Vite 会映射到 .ts）
+import { isTreeStyle, type TreeStyle } from './treeStyles.js';
 
 // 各字段的上限（spec §7.14），前后端都从这里取
 export const LIMITS = { title: 60, to: 40, from: 40, message: 600, frames: 12 } as const;
@@ -43,6 +45,8 @@ export interface TreeData {
   createdAt: string;
   updatedAt: string;
   frames: PhotoFrame[];
+  /** 树的风格；没有 = classic（旧树、上线前的本地草稿都没有） */
+  style?: TreeStyle;
 }
 
 // Blob 里存的形状：比对外的多一个编辑密钥的 hash，永远不返回给前端
@@ -111,6 +115,9 @@ export function validateTreeData(input: unknown): TreeData | null {
     frames.push({ id: raw.id, slot: raw.slot, photoUrl: raw.photoUrl, message, ...(style ? { frame: style } : {}) });
   }
 
+  // 树的风格和 frame 同一条规则：纯展示字段，非法只丢字段（回退 classic），不让整棵树作废
+  const treeStyle = isTreeStyle(input.style) ? input.style : undefined;
+
   return {
     version: 1,
     id: input.id,
@@ -121,6 +128,7 @@ export function validateTreeData(input: unknown): TreeData | null {
     createdAt: input.createdAt,
     updatedAt: input.updatedAt,
     frames,
+    ...(treeStyle ? { style: treeStyle } : {}),
   };
 }
 

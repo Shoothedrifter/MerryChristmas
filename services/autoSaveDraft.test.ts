@@ -46,3 +46,18 @@ it('本地存储不可用时返回失败，编辑器仍可继续', () => {
   expect(store.write(draft)).toBe(false);
   expect(() => store.clear()).not.toThrow();
 });
+
+it('草稿里存了被删掉的风格 id：丢掉 style、其余照常恢复', () => {
+  const stale = { ...draft, tree: { ...tree, style: 'blue_ocean' } as unknown as TreeData };
+  const store = createDraftStore(tree.id);
+  expect(store.write(stale)).toBe(true);
+  const restored = createDraftStore(tree.id).read()?.tree;
+  expect(restored).not.toHaveProperty('style');
+  expect(restored?.title).toBe(tree.title);
+});
+
+it('草稿里带合法 style：恢复后保留', () => {
+  const store = createDraftStore(tree.id);
+  expect(store.write({ ...draft, tree: { ...tree, style: 'classic' } })).toBe(true);
+  expect(createDraftStore(tree.id).read()?.tree.style).toBe('classic');
+});
