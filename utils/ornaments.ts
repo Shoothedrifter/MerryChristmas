@@ -11,6 +11,10 @@ import {
   SWIRL_PER_UNIT_Y,
 } from './particleConstants';
 import { snoise } from './noise';
+import { CLASSIC, type BallFinish, type GiftPaper, type OrnamentStyle } from './treeStyles';
+
+// 这两个类型的定义跟着风格注册表走（treeStyles.ts）；这里 re-export 是为了旧引用不用改
+export type { BallFinish, GiftPaper } from './treeStyles';
 
 // ─── 礼物盒 ───
 // 28 个堆在树底：外圈 16 个中小盒、内圈 7 个大盒、5 个小盒歪着叠在内圈大盒子上。
@@ -33,13 +37,8 @@ export const GIFT_MODEL_BOX: ReadonlyArray<readonly [number, number, number]> = 
 ];
 export type GiftModel = 0 | 1 | 2;
 
-// 包装纸颜色变体：hex = null 用模型原色（酒红 / 香槟 / 红宝石），否则替换包装纸的 color，丝带和点缀不动；
-// key 是色系，叠放的小盒按它和底盒错开（酒红 / 红宝石同属 red，金黄 / 香槟同属 gold，只看 hex 会漏掉这两种撞色）
+// 包装纸颜色变体（GiftPaper 的 key / hex 含义见 treeStyles.ts）
 // 暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值；高盒是酒红丝带，暖白配红正好是旧版的搭配
-export interface GiftPaper {
-  key: 'red' | 'green' | 'gold' | 'ivory';
-  hex: string | null;
-}
 export const GIFT_VARIANTS: ReadonlyArray<readonly GiftPaper[]> = [
   [
     { key: 'red', hex: null }, // 酒红
@@ -210,8 +209,7 @@ function sampleClearBranchSpot(
 }
 
 // ─── 装饰球 ───
-// 48 个挂在枝条外侧 75%–95% 的位置。金为主，银 / 红 / 白点缀：金属球（金 / 银）高反光，哑光球（红 / 白）柔和
-export const BALL_COUNT = 48;
+// 挂在枝条外侧 75%–95% 的位置；数量和配色来自风格的配额表（classic：48 个，金为主，银 / 红 / 暖白点缀；金属球高反光，哑光球柔和）
 export const BALL_ALONG_MIN = 0.75;
 export const BALL_ALONG_MAX = 0.95;
 export const BALL_RADIUS_MIN = 0.16;
@@ -219,40 +217,34 @@ export const BALL_RADIUS_MAX = 0.28;
 // 球心到挂件中心的最小距离：挂件半宽 + 最大球半径
 const BALL_HANGER_CLEARANCE = 0.85;
 
-export type BallFinish = 'metal' | 'matte';
-export type BallColor = 'gold' | 'silver' | 'red' | 'white';
-const BALL_COLORS: ReadonlyArray<readonly [BallFinish, BallColor]> = [
-  ...Array.from({ length: 20 }, () => ['metal', 'gold'] as const),
-  ...Array.from({ length: 7 }, () => ['metal', 'silver'] as const),
-  ...Array.from({ length: 13 }, () => ['matte', 'red'] as const),
-  ...Array.from({ length: 8 }, () => ['matte', 'white'] as const),
-];
-
 export interface OrnamentBall {
   position: [number, number, number];
   radius: number;
   finish: BallFinish;
-  color: BallColor;
+  /** sRGB 十六进制，渲染层 new THREE.Color(hex) */
+  hex: string;
 }
 
 // avoid 是要避开的挂件位置：球比挂件小，先放挂件再放球，否则球会正好挡在雪人 / 雪花前面
 export function generateOrnamentBalls(
   random: () => number = Math.random,
   avoid: ReadonlyArray<readonly [number, number, number]> = [],
+  balls: OrnamentStyle['balls'] = CLASSIC.ornaments.balls,
+  ballCount: number = CLASSIC.ornaments.ballCount,
 ): OrnamentBall[] {
-  // 配色表固定比例，打乱后按序分配，保证每次金 / 银 / 红 / 白的数量一致
-  const palette = shuffle([...BALL_COLORS], random);
-  const balls: OrnamentBall[] = [];
-  for (let i = 0; i < BALL_COUNT; i++) {
+  // 配额表固定比例，展开后打乱再按序分配，保证每次各色的数量一致
+  const palette = shuffle(balls.flatMap(([finish, hex, n]) => Array.from({ length: n }, () => [finish, hex] as const)), random);
+  const out: OrnamentBall[] = [];
+  for (let i = 0; i < ballCount; i++) {
     const { position } = sampleClearBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, avoid, BALL_HANGER_CLEARANCE, random);
-    balls.push({
+    out.push({
       position,
       radius: lerp(BALL_RADIUS_MIN, BALL_RADIUS_MAX, random()),
       finish: palette[i][0],
-      color: palette[i][1],
+      hex: palette[i][1],
     });
   }
-  return balls;
+  return out;
 }
 
 // ─── 蝴蝶结 / 雪花 / 小雪人 ───

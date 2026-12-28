@@ -14,7 +14,6 @@ import {
   generateTreeHangers,
   hangerRotation,
   scatterPose,
-  type BallColor,
   type Gift,
   type OrnamentBall,
   type ScatterOptions,
@@ -122,14 +121,6 @@ const recolorGiftPaper = (material: THREE.Material, color: string): THREE.Materi
   return mat;
 };
 
-// 装饰球的配色：金为主，银 / 红 / 暖白点缀
-const BALL_COLORS: Record<BallColor, THREE.Color> = {
-  gold: new THREE.Color('#FFD700'),
-  silver: new THREE.Color('#D4D7DE'),
-  red: new THREE.Color('#B8202A'),
-  white: new THREE.Color('#FFF4E0'),
-};
-
 // 绕树轴（局部 y 轴）螺旋用的轴向量
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const GIFT_SCATTER: ScatterOptions = { up: GIFT_SCATTER_UP, drift: 0 };
@@ -185,8 +176,8 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
-    const paint = (mesh: THREE.InstancedMesh | null, list: { color: BallColor }[]) =>
-      list.forEach((b, i) => mesh?.setColorAt(i, BALL_COLORS[b.color]));
+    const paint = (mesh: THREE.InstancedMesh | null, list: { hex: string }[]) =>
+      list.forEach((b, i) => mesh?.setColorAt(i, new THREE.Color(b.hex)));
     paint(metalBallRef.current, metalBalls);
     paint(matteBallRef.current, matteBalls);
     for (const ref of [metalBallRef, matteBallRef]) {
