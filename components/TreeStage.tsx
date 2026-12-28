@@ -10,6 +10,7 @@ import { ViewerHint } from './ViewerHint';
 import { PhotoViewer } from './PhotoViewer';
 import { MemoryDialog } from './MemoryDialog';
 import { framePreloadLinks } from '../utils/photoFrameStyle';
+import { resolveTreeStyle } from '../utils/treeStyles';
 import { SharedState } from '../types';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 import type { ViewBounds } from '../utils/framing';
@@ -54,7 +55,7 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
       {/* 编辑页加 stage-canvas：桌面端 CSS 把它 fixed 铺满视口，粒子延伸到面板背后（相机用 viewBounds 把树留在舞台里） */}
       <div className={`absolute inset-0 z-0${editor ? ' stage-canvas' : ''}`}>
         <SceneBoundary>
-          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} preloadFrameStyles={editor} viewBounds={viewBounds} />
+          <Scene sharedState={sharedState} tree={tree} onSelectFrame={setViewerFrame} preloadFrameStyles={editor} viewBounds={viewBounds} treeStyle={resolveTreeStyle(tree.style)} />
         </SceneBoundary>
       </div>
 

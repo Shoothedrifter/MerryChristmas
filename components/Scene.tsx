@@ -21,6 +21,7 @@ import { createSeededRandom } from '../utils/seededRandom';
 import { generateFrameSlots } from '../utils/frameSlots';
 import { selectSceneQuality } from '../utils/sceneQuality';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
+import { CLASSIC, type TreeStyleDefinition } from '../utils/treeStyles';
 import * as THREE from 'three';
 
 interface SceneProps {
@@ -33,6 +34,8 @@ interface SceneProps {
   preloadFrameStyles?: boolean;
   /** 树要显示在 canvas 里的那块区域（编辑页桌面端 canvas 铺满视口、树留在舞台里）；透传给 CameraFraming 做 view offset */
   viewBounds?: ViewBounds | null;
+  /** 舞台的整套外观：背景 / 灯光 / 地板 + 粒子 / 装饰 / 自发光三层，默认 classic。要传注册表里的稳定引用（resolveTreeStyle 的返回值） */
+  treeStyle?: TreeStyleDefinition;
 }
 
 // 没有树时的 frames：必须是模块级常量，理由同 Ornaments 的 NO_AVOID（默认值写 [] 每次渲染都是新引用）
@@ -70,7 +73,7 @@ const ExpansionDriver: React.FC<SceneProps> = ({ sharedState }) => {
 // 否则 roughness=1 的地板会把 Environment 里的暖色 Lightformer 面板平均成一片棕色。
 // Environment 在 useLayoutEffect 里写入 scene.environment，本组件在 JSX 里排在它后面，挂载时就读得到。
 // mixStrength=400：drei 的倒影是乘在反照率上的（#050505 ≈ 0.0015），不放大几百倍就看不见。
-const ReflectiveFloorMaterial: React.FC = () => {
+const ReflectiveFloorMaterial: React.FC<{ color: string }> = ({ color }) => {
   const scene = useThree((state) => state.scene);
   const [envMap, setEnvMap] = useState<THREE.Texture | null>(null);
   useLayoutEffect(() => { setEnvMap(scene.environment); }, [scene]);
@@ -82,7 +85,7 @@ const ReflectiveFloorMaterial: React.FC = () => {
       mixStrength={400}
       roughness={1}
       depthScale={1.2}
-      color="#050505"
+      color={color}
       metalness={0.5}
       envMap={envMap}
       envMapIntensity={0}
@@ -90,8 +93,9 @@ const ReflectiveFloorMaterial: React.FC = () => {
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, viewBounds }) => {
+export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, viewBounds, treeStyle = CLASSIC }) => {
   const quality = useSyncExternalStore(subscribeSceneQuality, readSceneQuality);
+  const { lighting, glow } = treeStyle;
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
@@ -110,7 +114,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       gl={{ antialias: false, toneMapping: THREE.NoToneMapping }}
       className="w-full h-full bg-black"
     >
-      <color attach="background" args={['#010101']} />
+      <color attach="background" args={[lighting.background]} />
 
       {/* 手势目标值 → 当前展开程度的逐帧平滑（必须排在读取它的组件之前） */}
       <ExpansionDriver sharedState={sharedState} />
@@ -118,22 +122,22 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       <PointerInteraction sharedState={sharedState} />
 
       {/* 背景星尘：远 / 中 / 近三层，替换掉 drei 的 Stars 和 Sparkles */}
-      <StarDust />
+      <StarDust colors={glow.starDust} />
 
       {/* 灯光只留三盏：只照亮礼物、装饰球和树顶星这些实体（粒子云和光带是自发光的 shader） */}
-      <ambientLight ref={ambientRef} intensity={0.4} color="#ffeebb" />
-      <spotLight position={[10, 20, 10]} angle={0.3} penumbra={1} intensity={800} color="#ffddaa" />
-      <pointLight position={[-10, 10, -10]} intensity={400} color="#ffcc88" />
+      <ambientLight ref={ambientRef} intensity={lighting.ambient.intensity} color={lighting.ambient.color} />
+      <spotLight position={lighting.spot.position} angle={lighting.spot.angle} penumbra={lighting.spot.penumbra} intensity={lighting.spot.intensity} color={lighting.spot.color} />
+      <pointLight position={lighting.point.position} intensity={lighting.point.intensity} color={lighting.point.color} />
 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
-        <TreePoints sharedState={sharedState} seed={tree?.seed} />
-        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} />
+        <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} />
+        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
-        <SpiralLights sharedState={sharedState} />
+        <SpiralLights sharedState={sharedState} color={glow.spiral} />
       </group>
       {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移 */}
-      <TopStar sharedState={sharedState} />
+      <TopStar sharedState={sharedState} topStar={glow.topStar} />
 
       {/* 环境贴图：由几块自发光面板程序化生成，不依赖外部 HDR 文件。
           银星、丝带、金球这些高 metalness 材质全靠它才有反射。
@@ -142,19 +146,16 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
           这样接近镜面的地面不会把面板原样映出来，保持原来的纯黑，
           而球体的法线朝向四面八方，照样能反射到它们 */}
       <Environment resolution={256} frames={1}>
-        {/* 顶灯：实心圆盘，朝下 */}
-        <Lightformer form="circle" intensity={3} color="#ffddaa" position={[0, 12, 0]} scale={20} />
-        {/* 四周斜上方的暖色面板，等强度对称摆放，不随相机方位变化 */}
-        <Lightformer form="rect" intensity={2} color="#ffcc88" position={[0, 12, -7]} scale={[8, 3, 1]} />
-        <Lightformer form="rect" intensity={2} color="#ffaa55" position={[7, 12, 0]} scale={[8, 3, 1]} />
-        <Lightformer form="rect" intensity={2} color="#ffcc88" position={[-7, 12, 0]} scale={[8, 3, 1]} />
-        <Lightformer form="rect" intensity={2} color="#ffeebb" position={[0, 12, 7]} scale={[8, 3, 1]} />
+        {/* classic 是一块顶灯（实心圆盘，朝下）+ 四周斜上方等强度对称的暖色面板；表在 treeStyles.ts 的 lighting.lightformers */}
+        {lighting.lightformers.map((lf, i) => (
+          <Lightformer key={i} form={lf.form} intensity={lf.intensity} color={lf.color} position={lf.position} scale={lf.scale} />
+        ))}
       </Environment>
 
       {/* 反射材质排在 Environment 后面；低档用哑光材质省去每帧场景重绘和模糊。 */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]}>
         <planeGeometry args={[100, 100]} />
-        {quality.reflectiveFloor ? <ReflectiveFloorMaterial /> : <meshBasicMaterial color="#050505" />}
+        {quality.reflectiveFloor ? <ReflectiveFloorMaterial color={lighting.floor} /> : <meshBasicMaterial color={lighting.floor} />}
       </mesh>
 
       {/* 树顶星、粒子和光带共用辉光层；手机缩短模糊链，再统一做 ACES 色调映射。 */}
