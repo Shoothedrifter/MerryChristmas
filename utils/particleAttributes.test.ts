@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSeededRandom } from './seededRandom';
 import { generateTreeParticles, type ParticleKind } from './particleDistribution';
-import { MAX_BRIGHTNESS, PALETTE, TRUNK_BRIGHTNESS, buildTreePointAttributes, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
+import { buildTreePointAttributes, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
+import { CLASSIC } from './treeStyles';
 
 const N = 20000;
 const tally = (kind: ParticleKind, along: number) => {
@@ -94,16 +95,38 @@ describe('buildTreePointAttributes', () => {
     }
   });
   it('aColor 非负且不超过基色最大分量 × 1.4（线性空间）', () => {
-    const maxBase = Math.max(...Object.values(PALETTE).map((h) => Math.max(...new THREE.Color(h).toArray())));
-    for (const v of attrs.aColor) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(maxBase * MAX_BRIGHTNESS + 1e-6); }
+    const maxBase = Math.max(...Object.values(CLASSIC.particles.palette).map((h) => Math.max(...new THREE.Color(h).toArray())));
+    for (const v of attrs.aColor) { expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(maxBase * CLASSIC.particles.brightness.max + 1e-6); }
   });
   it('trunk 粒子的颜色 = 树干色 × 0.7（线性空间）', () => {
     const a = buildTreePointAttributes([{ position: [0, -5, 0], alongBranch: 0, kind: 'trunk' }], createSeededRandom(3));
-    const expected = new THREE.Color(PALETTE.trunk).multiplyScalar(TRUNK_BRIGHTNESS).toArray();
+    const expected = new THREE.Color(CLASSIC.particles.palette.trunk).multiplyScalar(CLASSIC.particles.brightness.trunk).toArray();
     for (let k = 0; k < 3; k++) expect(a.aColor[k]).toBeCloseTo(expected[k], 6);
   });
   it('确定性', () => {
     expect(Array.from(buildTreePointAttributes(particles.slice(0, 500), createSeededRandom(9)).aExplodeDir))
       .toEqual(Array.from(buildTreePointAttributes(particles.slice(0, 500), createSeededRandom(9)).aExplodeDir));
+  });
+});
+
+describe('按风格给调色板', () => {
+  const r = createSeededRandom(7);
+  it('sparkle 概率归零：branch 粒子永远不出现 gold / warmWhite', () => {
+    const style = { ...CLASSIC.particles, sparkle: { from: 0, to: 0, goldShare: 0.7 } };
+    for (let i = 0; i < 500; i++) expect(['gold', 'warmWhite']).not.toContain(pickPaletteKey('branch', r(), r, style));
+  });
+  it('greenShare = 0：非点缀的 branch 粒子永远是 green', () => {
+    const style = { ...CLASSIC.particles, sparkle: { from: 0, to: 0, goldShare: 0.7 }, greenShare: 0 };
+    for (let i = 0; i < 500; i++) expect(pickPaletteKey('branch', r(), r, style)).toBe('green');
+  });
+  it('palette 全红：aColor 的 g / b 分量全为 0', () => {
+    const red = { ...CLASSIC.particles, palette: { ...CLASSIC.particles.palette, deepGreen: '#ff0000', green: '#ff0000', gold: '#ff0000', warmWhite: '#ff0000', trunk: '#ff0000', fillGreen: '#ff0000' } };
+    const attrs = buildTreePointAttributes(generateTreeParticles(200, createSeededRandom(1)), createSeededRandom(2), red);
+    for (let i = 0; i < attrs.aColor.length; i += 3) { expect(attrs.aColor[i + 1]).toBe(0); expect(attrs.aColor[i + 2]).toBe(0); }
+  });
+  it('默认参数就是 CLASSIC.particles', () => {
+    const a = generateTreePointAttributes(100, 42);
+    const b = generateTreePointAttributes(100, 42, CLASSIC.particles);
+    expect(a.aColor).toEqual(b.aColor);
   });
 });

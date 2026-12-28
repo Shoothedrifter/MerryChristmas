@@ -3,22 +3,10 @@ import * as THREE from 'three';
 import { EXPLODE_MAX, EXPLODE_MIN } from './particleConstants';
 import { generateTreeParticles, type ParticleKind, type TreeParticle } from './particleDistribution';
 import { createSeededRandom } from './seededRandom';
+import { CLASSIC, type PaletteKey, type ParticleStyle } from './treeStyles';
 
-export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
-
-// 十六进制是 sRGB；THREE.Color 构造时转成线性空间，shader 里直接相加才是物理上正确的混色
-export const PALETTE: Readonly<Record<PaletteKey, string>> = {
-  deepGreen: '#0f5c46',
-  green: '#1e8a6a',
-  gold: '#f2c879',
-  warmWhite: '#fff4e0',
-  trunk: '#4a3520',
-  fillGreen: '#0b3d2e',
-};
-
-export const MIN_BRIGHTNESS = 0.6; // 每粒子的亮度系数范围
-export const MAX_BRIGHTNESS = 1.4;
-export const TRUNK_BRIGHTNESS = 0.7; // 树干整体压暗
+// 调色板和取色概率都定义在 treeStyles.ts 的 ParticleStyle 里；这里 re-export 是为了旧引用不用改
+export type { PaletteKey } from './treeStyles';
 
 export interface TreePointAttributes {
   position: Float32Array; // 静止位置 xyz
@@ -27,22 +15,22 @@ export interface TreePointAttributes {
   aRandom: Float32Array; // x 噪声相位、y 闪烁相位、z 粒径系数 0.5–1.5、w 散开延迟 0–1
 }
 
-export function generateTreePointAttributes(count: number, seed?: number): TreePointAttributes {
+export function generateTreePointAttributes(count: number, seed?: number, style: ParticleStyle = CLASSIC.particles): TreePointAttributes {
   // 粒子独占一条随机序列，重建粒子几何时不会推进礼物或相框的布局。
   const random = seed === undefined ? Math.random : createSeededRandom(seed);
-  return buildTreePointAttributes(generateTreeParticles(count, random), random);
+  return buildTreePointAttributes(generateTreeParticles(count, random), random, style);
 }
 
-// 金色 / 暖白的概率沿枝条从 10%（树干侧）线性升到 40%（枝梢）
-export function pickPaletteKey(kind: ParticleKind, alongBranch: number, random: () => number): PaletteKey {
+// 金色 / 暖白的概率沿枝条从 sparkle.from（树干侧）线性升到 sparkle.to（枝梢）；classic 是 10% → 40%
+export function pickPaletteKey(kind: ParticleKind, alongBranch: number, random: () => number, style: ParticleStyle = CLASSIC.particles): PaletteKey {
   if (kind === 'trunk') return 'trunk';
   if (kind === 'fill') return 'fillGreen';
-  if (random() < 0.1 + 0.3 * alongBranch) return random() < 0.7 ? 'gold' : 'warmWhite';
-  return random() < 0.75 ? 'deepGreen' : 'green';
+  if (random() < style.sparkle.from + (style.sparkle.to - style.sparkle.from) * alongBranch) return random() < style.sparkle.goldShare ? 'gold' : 'warmWhite';
+  return random() < style.greenShare ? 'deepGreen' : 'green';
 }
 
-export function buildTreePointAttributes(particles: readonly TreeParticle[], random: () => number = Math.random): TreePointAttributes {
-  const n = particles.length;
+export function buildTreePointAttributes(points: readonly TreeParticle[], random: () => number = Math.random, style: ParticleStyle = CLASSIC.particles): TreePointAttributes {
+  const n = points.length;
   const position = new Float32Array(n * 3);
   const aExplodeDir = new Float32Array(n * 3);
   const aColor = new Float32Array(n * 3);
@@ -50,7 +38,7 @@ export function buildTreePointAttributes(particles: readonly TreeParticle[], ran
   const color = new THREE.Color();
 
   for (let i = 0; i < n; i++) {
-    const p = particles[i];
+    const p = points[i];
     const [x, y, z] = p.position;
     const i3 = i * 3;
     const i4 = i * 4;
@@ -74,8 +62,8 @@ export function buildTreePointAttributes(particles: readonly TreeParticle[], ran
     aExplodeDir[i3 + 1] = (dy / len) * dist;
     aExplodeDir[i3 + 2] = (dz / len) * dist;
 
-    color.set(PALETTE[pickPaletteKey(p.kind, p.alongBranch, random)]);
-    color.multiplyScalar(p.kind === 'trunk' ? TRUNK_BRIGHTNESS : MIN_BRIGHTNESS + (MAX_BRIGHTNESS - MIN_BRIGHTNESS) * random());
+    color.set(style.palette[pickPaletteKey(p.kind, p.alongBranch, random, style)]);
+    color.multiplyScalar(p.kind === 'trunk' ? style.brightness.trunk : style.brightness.min + (style.brightness.max - style.brightness.min) * random());
     aColor[i3] = color.r;
     aColor[i3 + 1] = color.g;
     aColor[i3 + 2] = color.b;
