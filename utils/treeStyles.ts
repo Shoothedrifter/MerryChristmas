@@ -116,7 +116,8 @@ export const CLASSIC: TreeStyleDefinition = {
     // ornaments.ts 的 BALL_COUNT + BALL_COLORS；色值在 Ornaments.tsx 的 BALL_COLORS
     ballCount: 48,
     balls: [['metal', '#FFD700', 20], ['metal', '#D4D7DE', 7], ['matte', '#B8202A', 13], ['matte', '#FFF4E0', 8]],
-    // ornaments.ts 的 GIFT_VARIANTS：方盒（金丝带 + 烫金星）/ 高盒（酒红丝带）/ 扁盒（金丝带）
+    // 包装纸变体（原来在 ornaments.ts 的 GIFT_VARIANTS）：方盒（金丝带 + 烫金星）/ 高盒（酒红丝带）/ 扁盒（金丝带）；
+    // hex = null 是模型原色（酒红 / 香槟 / 红宝石）。暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值，高盒的暖白配酒红丝带是旧版的搭配
     gifts: [
       [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'gold', hex: '#D4AF37' }, { key: 'ivory', hex: '#F2E6CC' }],
       [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }],

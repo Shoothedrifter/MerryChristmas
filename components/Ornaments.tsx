@@ -6,7 +6,6 @@ import type { SharedState } from '../types';
 import {
   BOW_COUNT,
   GIFT_SCATTER_UP,
-  GIFT_VARIANTS,
   SNOWFLAKE_COUNT,
   SNOWMAN_COUNT,
   generateGifts,
@@ -19,6 +18,7 @@ import {
   type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
+import { CLASSIC } from '../utils/treeStyles';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -132,7 +132,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
   // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组
-  const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>(GIFT_VARIANTS.map((vs) => vs.map(() => [])));
+  const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>(CLASSIC.ornaments.gifts.map((vs) => vs.map(() => [])));
   const bowRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const snowflakeRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
   const snowmanRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
@@ -148,13 +148,13 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const gifts = useMemo(() => generateGifts(random), [random]);
   // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
   const giftsByKey = useMemo(
-    () => GIFT_VARIANTS.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
+    () => CLASSIC.ornaments.gifts.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
     [gifts],
   );
   // 每种模型每个变体一组 parts：原色直接用加载的，其他变体只换包装纸材质，几何共享
   const giftVariantParts = useMemo(
     () =>
-      GIFT_VARIANTS.map((variants, m) => {
+      CLASSIC.ornaments.gifts.map((variants, m) => {
         const base = [giftParts0, giftParts1, giftParts2][m];
         return variants.map((paper) =>
           base?.map((p) => (paper.hex === null ? p : { geometry: p.geometry, material: recolorGiftPaper(p.material, paper.hex) })) ?? null,
@@ -257,7 +257,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   return (
     <group>
       {/* 礼物盒：三种 GLB 模型 × 颜色变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
-      {GIFT_VARIANTS.map((variants, m) =>
+      {CLASSIC.ornaments.gifts.map((variants, m) =>
         variants.map((_, v) =>
           giftVariantParts[m]?.[v]?.map((part, i) => (
             <instancedMesh

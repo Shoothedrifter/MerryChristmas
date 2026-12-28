@@ -4,7 +4,7 @@ import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
   BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
-  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, GIFT_VARIANTS, HANGER_OUTWARD_OFFSET, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
+  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
   SNOWMAN_COUNT, SNOWMAN_SIZE, TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
@@ -54,8 +54,8 @@ describe('generateGifts', () => {
   const stacked = gifts.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT);
   // 从盒体 x 宽反推统一缩放：三个轴应该是同一个缩放 × 各自的模型尺寸
   const scaleFactor = (g: Gift) => g.scale[0] / GIFT_MODEL_BOX[g.model][0];
-  // 包装纸色系（GIFT_VARIANTS 里的 key）
-  const paperKey = (g: Gift) => GIFT_VARIANTS[g.model][g.variant].key;
+  // 包装纸色系（gifts 表里的 key）
+  const paperKey = (g: Gift) => CLASSIC.ornaments.gifts[g.model][g.variant].key;
   // 按（模型, 变体）计数，key 形如 "0:2"
   const tally = (list: Gift[]) => {
     const counts: Record<string, number> = {};
@@ -72,11 +72,11 @@ describe('generateGifts', () => {
     expect([GIFT_INNER_COUNT, GIFT_OUTER_COUNT, GIFT_STACKED_COUNT]).toEqual([7, 16, 5]);
     expect(GIFT_INNER_COUNT + GIFT_OUTER_COUNT + GIFT_STACKED_COUNT).toBe(GIFT_COUNT);
   });
-  it('每个 variant 都在 GIFT_VARIANTS[model] 范围内（多种子）', () => {
+  it('每个 variant 都在 gifts[model] 范围内（多种子）', () => {
     for (const seed of SEEDS) for (const g of generateGifts(createSeededRandom(seed))) {
       expect(Number.isInteger(g.variant), `种子 ${seed} 盒子 variant ${g.variant}`).toBe(true);
       expect(g.variant, `种子 ${seed} 模型 ${g.model} 的 variant`).toBeGreaterThanOrEqual(0);
-      expect(g.variant, `种子 ${seed} 模型 ${g.model} 的 variant`).toBeLessThan(GIFT_VARIANTS[g.model].length);
+      expect(g.variant, `种子 ${seed} 模型 ${g.model} 的 variant`).toBeLessThan(CLASSIC.ornaments.gifts[g.model].length);
     }
   });
   it('（模型, 变体）配额固定（多种子）：内圈 7 种各 1，外圈 方 2/1/1/2 · 高 2/2/1 · 扁 3/1/1，叠放 方 3 / 高 2（扁盒太矮不叠）', () => {
@@ -90,15 +90,15 @@ describe('generateGifts', () => {
       expect([0, 1, 2].map((m) => all.slice(GIFT_INNER_COUNT + GIFT_OUTER_COUNT).filter((g) => g.model === m).length), `种子 ${seed} 叠放`).toEqual([3, 2, 0]);
     }
   });
-  it('两圈四色配额固定（按 GIFT_VARIANTS 的 key）：红 7 / 绿 6 / 黄 5 / 暖白 5', () => {
+  it('两圈四色配额固定（按 gifts 表的 key）：红 7 / 绿 6 / 黄 5 / 暖白 5', () => {
     for (const seed of SEEDS) {
       const keys = generateGifts(createSeededRandom(seed)).slice(0, GIFT_INNER_COUNT + GIFT_OUTER_COUNT).map(paperKey);
       const count = (k: string) => keys.filter((x) => x === k).length;
       expect([count('red'), count('green'), count('gold'), count('ivory')], `种子 ${seed}`).toEqual([7, 6, 5, 5]);
     }
   });
-  it('GIFT_VARIANTS 的变体数：方盒 4（酒红 / 墨绿 / 金黄 / 暖白）、高盒 3（香槟 / 墨绿 / 暖白）、扁盒 3（红宝石 / 墨绿 / 暖白），模型原色 hex 为 null', () => {
-    expect(GIFT_VARIANTS.map((vs) => vs.map((p) => [p.key, p.hex]))).toEqual([
+  it('CLASSIC 礼物表的变体数：方盒 4（酒红 / 墨绿 / 金黄 / 暖白）、高盒 3（香槟 / 墨绿 / 暖白）、扁盒 3（红宝石 / 墨绿 / 暖白），模型原色 hex 为 null', () => {
+    expect(CLASSIC.ornaments.gifts.map((vs) => vs.map((p) => [p.key, p.hex]))).toEqual([
       [['red', null], ['green', '#1E7A4A'], ['gold', '#D4AF37'], ['ivory', '#F2E6CC']],
       [['gold', null], ['green', '#1E7A4A'], ['ivory', '#F2E6CC']],
       [['red', null], ['green', '#1E7A4A'], ['ivory', '#F2E6CC']],
@@ -371,5 +371,30 @@ describe('generateOrnamentBalls 按配额表', () => {
   });
   it('默认参数就是 CLASSIC：同 seed 和显式传 CLASSIC 的结果一样', () => {
     expect(generateOrnamentBalls(createSeededRandom(3))).toEqual(generateOrnamentBalls(createSeededRandom(3), [], CLASSIC.ornaments.balls, CLASSIC.ornaments.ballCount));
+  });
+});
+
+describe('generateGifts 按 gifts 表', () => {
+  // 和 CLASSIC 同形状、key 排列不同：方盒 [red, green, gold, ivory] → [ivory, gold, green, red]，高盒 / 扁盒的首位换成 ivory
+  const swapped: typeof CLASSIC.ornaments.gifts = [
+    [{ key: 'ivory', hex: '#F2E6CC' }, { key: 'gold', hex: '#D4AF37' }, { key: 'green', hex: '#1E7A4A' }, { key: 'red', hex: null }],
+    [{ key: 'ivory', hex: '#F2E6CC' }, { key: 'green', hex: '#1E7A4A' }, { key: 'gold', hex: null }],
+    [{ key: 'ivory', hex: '#F2E6CC' }, { key: 'green', hex: '#1E7A4A' }, { key: 'red', hex: null }],
+  ];
+  it('variant 索引都在 gifts[model] 范围内', () => {
+    const gifts = generateGifts(createSeededRandom(5));
+    for (const g of gifts) expect(g.variant).toBeGreaterThanOrEqual(0);
+    for (const g of gifts) expect(g.variant).toBeLessThan(CLASSIC.ornaments.gifts[g.model].length);
+  });
+  // 表只改颜色：叠放盒按"key ≠ 底盒 key"挑 variant，候选数变了只会换 variant，不会多消耗一次 random
+  it('换一份同形状的 gifts 表：各 seed 下 model / 位置 / 尺寸 / 朝向都不变', () => {
+    const strip = (g: Gift) => `${g.model} ${g.position} ${g.scale} ${g.rotationY}`;
+    for (const seed of SEEDS) {
+      expect(generateGifts(createSeededRandom(seed), swapped).map(strip), `种子 ${seed}`).toEqual(generateGifts(createSeededRandom(seed)).map(strip));
+    }
+  });
+  it('换 key 排列不同的表：至少有一个 seed 的叠放盒 variant 不同（gifts 参数真的参与布局）', () => {
+    const differs = SEEDS.some((seed) => JSON.stringify(generateGifts(createSeededRandom(seed), swapped)) !== JSON.stringify(generateGifts(createSeededRandom(seed))));
+    expect(differs).toBe(true);
   });
 });

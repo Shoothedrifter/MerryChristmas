@@ -11,14 +11,14 @@ import {
   SWIRL_PER_UNIT_Y,
 } from './particleConstants';
 import { snoise } from './noise';
-import { CLASSIC, type BallFinish, type GiftPaper, type OrnamentStyle } from './treeStyles';
+import { CLASSIC, type BallFinish, type OrnamentStyle } from './treeStyles';
 
 // 这两个类型的定义跟着风格注册表走（treeStyles.ts）；这里 re-export 是为了旧引用不用改
 export type { BallFinish, GiftPaper } from './treeStyles';
 
 // ─── 礼物盒 ───
 // 28 个堆在树底：外圈 16 个中小盒、内圈 7 个大盒、5 个小盒歪着叠在内圈大盒子上。
-// 三种 GLB 模型（见 components/Ornaments.tsx）：星星方盒 / 高盒 / 扁盒，丝带和点缀在模型里，包装纸按 GIFT_VARIANTS 换色。
+// 三种 GLB 模型（见 components/Ornaments.tsx）：星星方盒 / 高盒 / 扁盒，丝带和点缀在模型里，包装纸按风格的 gifts 表（treeStyles.ts）换色。
 export const GIFT_COUNT = 28;
 export const GIFT_OUTER_COUNT = 16;
 export const GIFT_INNER_COUNT = 7;
@@ -36,19 +36,6 @@ export const GIFT_MODEL_BOX: ReadonlyArray<readonly [number, number, number]> = 
   [1.12, 0.38, 0.72], // ruby_wide：扁盒
 ];
 export type GiftModel = 0 | 1 | 2;
-
-// 包装纸颜色变体（GiftPaper 的 key / hex 含义见 treeStyles.ts）
-// 暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值；高盒是酒红丝带，暖白配红正好是旧版的搭配
-export const GIFT_VARIANTS: ReadonlyArray<readonly GiftPaper[]> = [
-  [
-    { key: 'red', hex: null }, // 酒红
-    { key: 'green', hex: '#1E7A4A' }, // 墨绿
-    { key: 'gold', hex: '#D4AF37' }, // 金黄
-    { key: 'ivory', hex: '#F2E6CC' }, // 暖白
-  ], // 方盒，金丝带 + 烫金星
-  [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }], // 高盒：香槟 / 墨绿 / 暖白，酒红丝带
-  [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }], // 扁盒：红宝石 / 墨绿 / 暖白，金丝带
-];
 
 // 外圈：中心半径 5.3–6.0、缩放 0.95–1.45；内圈：2.7–3.6、缩放 1.3–1.85；叠放：0.7–1.0
 //（方盒宽 0.88，内圈缩放 1.3–1.85 时宽度是 1.15–1.6，比最早程序化立方体的 1.0–1.4 再大一圈）
@@ -71,7 +58,7 @@ export interface Gift {
   scale: [number, number, number]; // 盒体尺寸（已含模型比例和统一缩放）
   rotationY: number;
   model: GiftModel;
-  variant: number; // 包装纸变体在 GIFT_VARIANTS[model] 里的索引
+  variant: number; // 包装纸变体在风格 gifts[model] 里的索引
 }
 
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
@@ -84,8 +71,8 @@ function shuffle<T>(arr: T[], random: () => number): T[] {
   return arr;
 }
 
-export function generateGifts(random: () => number = Math.random): Gift[] {
-  const gifts: Gift[] = [];
+export function generateGifts(random: () => number = Math.random, gifts: OrnamentStyle['gifts'] = CLASSIC.ornaments.gifts): Gift[] {
+  const out: Gift[] = [];
   // 一圈盒子：角度等分加抖动，大盒往里收，保证含对角的外缘不超过 GIFT_OUTER_LIMIT
   const ring = (count: number, angleOffset: number, jitter: number, radius: readonly [number, number], size: readonly [number, number], quota: readonly GiftKey[]) => {
     const keys = shuffle([...quota], random);
@@ -97,7 +84,7 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
       const halfDiagonal = (s * Math.hypot(box[0], box[2])) / 2;
       const rMax = Math.min(radius[1], GIFT_OUTER_LIMIT - halfDiagonal);
       const r = lerp(Math.min(radius[0], rMax), rMax, random());
-      gifts.push({
+      out.push({
         position: [Math.cos(angle) * r, TREE_BASE_Y + (s * box[1]) / 2, Math.sin(angle) * r],
         scale: [s * box[0], s * box[1], s * box[2]],
         rotationY: random() * Math.PI,
@@ -120,13 +107,13 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
     random,
   );
   for (let k = 0; k < bases.length; k++) {
-    const base = gifts[bases[k]];
+    const base = out[bases[k]];
     const s = lerp(STACK_SIZE[0], STACK_SIZE[1], random());
     const box = GIFT_MODEL_BOX[stackModels[k]];
     const rotationY = base.rotationY + (random() - 0.5) * 0.7;
     // 颜色和底盒错开：在色系和底盒不同的变体里随机挑一个（叠放模型是方盒 / 高盒，去掉一个色系至少还剩两个）
-    const baseKey = GIFT_VARIANTS[base.model][base.variant].key;
-    const candidates = GIFT_VARIANTS[stackModels[k]].flatMap((paper, v) => (paper.key === baseKey ? [] : [v]));
+    const baseKey = gifts[base.model][base.variant].key;
+    const candidates = gifts[stackModels[k]].flatMap((paper, v) => (paper.key === baseKey ? [] : [v]));
     const variant = candidates[Math.floor(random() * candidates.length)];
     // 沿底盒的 x 或 z 轴偏，再按底盒朝向转到世界坐标（绕 y 轴：x' = x cos + z sin，z' = −x sin + z cos）
     const local = random() < 0.5 ? [base.scale[0] * STACK_OFFSET_RATIO * 0.5, 0] : [0, base.scale[2] * STACK_OFFSET_RATIO * 0.5];
@@ -134,7 +121,7 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
     const sin = Math.sin(base.rotationY);
     const dx = local[0] * cos + local[1] * sin;
     const dz = -local[0] * sin + local[1] * cos;
-    gifts.push({
+    out.push({
       position: [base.position[0] + dx, TREE_BASE_Y + base.scale[1] + (s * box[1]) / 2, base.position[2] + dz],
       scale: [s * box[0], s * box[1], s * box[2]],
       rotationY,
@@ -142,7 +129,7 @@ export function generateGifts(random: () => number = Math.random): Gift[] {
       variant,
     });
   }
-  return gifts;
+  return out;
 }
 
 // ─── 枝上挂件 ───
