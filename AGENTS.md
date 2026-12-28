@@ -31,6 +31,7 @@ index.tsx / index.html / types.ts / metadata.json   React 入口、HTML 壳（Ta
 components/          页面、3D 组件和 DOM 组件（PascalCase .tsx，props interface 同文件）
 services/            前端逻辑：API 封装、自动保存、视觉服务、照片压缩、密钥存储、相框合成
 utils/               纯函数：数据模型与校验、路由、粒子 / 构图 / 相框几何……
+utils/treeStyles.ts  树风格注册表：classic 的四层数值（粒子 / 装饰 / 灯光 / 自发光），渲染层只读它      utils/ornamentModels.ts  装饰 GLB 的 key → 文件名
 shaders/             GLSL 源码（.ts 里的模板字符串）
 styles/editor.css    编辑页专用样式，全部限定在 .editor-root 下
 server/              API 的全部逻辑 + 它的单测；本地 dev 和 Vercel Functions 共用
@@ -47,6 +48,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 | 树的数据字段和上限 | `utils/treeData.ts`（前端表单和服务端 PUT 共用一份 `validateTreeData`） |
 | 3D 舞台上的东西 | `components/Scene.tsx`、`components/TreeStage.tsx`（观看 / 编辑按 `variant` 分叉） |
 | 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交 |
+| 树的风格（颜色 / 配额 / 灯光 / 自发光） | `utils/treeStyles.ts`。加风格照设计 spec 的 §7.7（`docs/superpowers/specs/` 下）：注册表加一个四层填满的对象；用到新模型就走上一行 + `utils/ornamentModels.ts` 加一行 |
 | API 行为 | `server/handlers.ts` 的 `routeApi`（按路径 + 方法分发）；`api/*.ts` 不写逻辑 |
 | 相框 | 几何在 `utils/photoFrameStyle.ts`，3D 在 `components/PhotoFrames.tsx`，DOM 在 `components/FramedPhotoDom.tsx`，三处共用一份几何 |
 | 粒子 / 构图的数值 | `utils/particleConstants.ts`（GLSL 通过模板字符串引用，改一处 shader 跟着变）、`utils/framing.ts` |
@@ -69,6 +71,8 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 
 **React 和 R3F 之间**：每帧要读的值走 `SharedState` ref（`types.ts`），不走 state——走 state 会让整个 React 树每秒重渲染 60 次。
 
+**树风格**：`TreeData.style?` → `resolveTreeStyle` → `TreeStyleDefinition` 四层（`particles` / `ornaments` / `lighting` / `glow`），数值全在 `utils/treeStyles.ts`；渲染层（`Scene` 及其子组件）只读风格对象、不读模块常量，加一个风格 = 加一个对象，不碰渲染组件。旧树没 `style` 字段就是 classic。传给渲染层的必须是注册表里的稳定引用（`resolveTreeStyle` 的返回值）——每次渲染新建的对象会让装饰布局每帧重算；`Scene` 的随机源在风格变化时重新播种，所以切风格只换外观、不改布局。
+
 **分享卡片**：`vercel.json` 把 `/t/:id` rewrite 到 `/api/tree-page`，`server/treePage.ts` 读构建出来的 `index.html`、注入按树数据拼的 OG meta 后返回（带 s-maxage 缓存）；`/create`、`/edit/:id` rewrite 到 `index.html`。
 
 ## 测试约定
@@ -85,7 +89,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 - 组件：`export const Name: React.FC<Props> = (...) => {`，显式 `import React`，文件 PascalCase `.tsx`。纯函数模块 camelCase `.ts`。
 - 注释用中文，写"为什么"而不是"是什么"。
 - 类型用 `import type`。
-- **`server/` 和 `api/` 里 import 本地模块要带 `.js` 后缀**（`'../utils/treeData.js'`、`'./handlers.js'`）：Vercel ESM Functions 不打包、不解析扩展名。客户端代码不加后缀。
+- **`server/` 和 `api/` 里 import 本地模块要带 `.js` 后缀**（`'../utils/treeData.js'`、`'./handlers.js'`）：Vercel ESM Functions 不打包、不解析扩展名。客户端代码不加后缀——例外是被 `server/` 间接引用的客户端模块：`utils/treeData.ts` 被 `handlers.ts` import，它自己的 `import … from './treeStyles.js'` 也得带后缀，否则线上解析失败。
 
 ## 工作规则
 
@@ -113,4 +117,6 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 - 旧树的基础观看链接有 60 秒 CDN 缓存。已签发的链接、版本化链接和带有效 Bearer 的 GET 回 `no-store`。
 - `index.html` 的 Tailwind 走 CDN、字体走 Google Fonts，页面要联网；Tailwind CDN 官方不推荐生产用。
 - 编辑页面板的 `backdrop-filter` + 滚动 + fixed canvas 在 Safari 上没目检过。
+- 改 `utils/treeStyles.ts`、`utils/treeData.ts` 或 `server/` 下任何文件会让 Vite dev server 重启——它们在 `vite.config.ts` 的 import 链上（config → `server/devApi` → `handlers` → `treeData` → `treeStyles`）。短时间内连续保存几次可能把 Vite 的依赖预构建弄坏：页面空白，Console 报 `504 (Outdated Optimize Dep)` 或 `R3F: Hooks can only be used within the Canvas component`（R3F 被加载了两份）。停掉 dev server、删 `node_modules/.vite/deps` 再起就好。
+- `treeStyles.ts` 不 import `ornaments.ts` / `particleAttributes.ts`（它们反过来从 `treeStyles.ts` 取默认值），否则循环引用。
 - `.superpowers/` 是本地工作流状态目录，不进 git。
