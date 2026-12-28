@@ -40,6 +40,7 @@ const paid = (id: string) => ({ orderId: id, tradeId: 'alipay-order', amount: '0
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv('SHARE_MODE', 'paid');
   vi.stubEnv('ALIPAY_ORIGIN', origin);
   vi.stubEnv('DATA_READ_WRITE_TOKEN', 'data');
   vi.stubEnv('PHOTOS_READ_WRITE_TOKEN', 'photos');
@@ -68,6 +69,53 @@ beforeEach(() => {
   }) as never);
 });
 afterEach(() => { vi.unstubAllEnvs(); });
+
+const openShare = (headers: Record<string, string> = {}) => routeApi(new Request(origin + '/api/share-link', {
+  method: 'POST', headers: { origin, authorization: 'Bearer ' + key, ...headers },
+  body: JSON.stringify({ treeId }),
+}));
+
+it('默认免费，只有编辑者能领取稳定的观看链接，数据和分享卡片均无需支付宝', async () => {
+  vi.stubEnv('SHARE_MODE', undefined);
+  vi.mocked(paymentEnvironment).mockImplementation(() => { throw new Error('payment_not_configured'); });
+  expect((await openShare({ origin: 'https://other.test' })).status).toBe(403);
+  expect((await openShare({ authorization: 'Bearer wrong' })).status).toBe(401);
+  expect(put).not.toHaveBeenCalled();
+  const [first, again] = await Promise.all([openShare(), openShare()]);
+  expect(first.status).toBe(200);
+  expect(first.headers.get('cache-control')).toBe('no-store');
+  const link = await first.json();
+  expect(link).toEqual({ mode: 'free', sharePath: expect.stringMatching(/^\/t\/aB_1234567-9\?s=free\.[a-f0-9]{32}$/) });
+  expect(await again.json()).toEqual(link);
+  expect(await (await openShare()).json()).toEqual(link);
+  const query = new URL(link.sharePath, origin).search;
+  const view = (search: string) => routeApi(new Request(origin + '/api/trees/' + treeId + search));
+  expect((await view('')).status).toBe(404);
+  expect((await view('?s=free.' + '0'.repeat(32))).status).toBe(404);
+  expect((await view(query)).status).toBe(200);
+  const card = await treePage(new Request(origin + '/api/tree-page?id=' + treeId + '&' + query.slice(1)));
+  expect(await card.text()).toContain(origin + link.sharePath);
+  expect(paymentEnvironment).not.toHaveBeenCalled();
+  expect(paymentPageUrl).not.toHaveBeenCalled();
+  expect(queryPayment).not.toHaveBeenCalled();
+  vi.stubEnv('SHARE_MODE', 'paid');
+  expect(await (await openShare()).json()).toEqual({ mode: 'paid' });
+  expect((await view(query)).status).toBe(200);
+});
+
+it('暂停收款后拒绝新订单和待付收银台，旧订单仍能接收到账通知并恢复观看链接', async () => {
+  const { orderId } = await (await create()).json();
+  vi.stubEnv('SHARE_MODE', undefined);
+  vi.mocked(paymentPageUrl).mockClear();
+  await expect(create('b'.repeat(32))).rejects.toMatchObject({ code: 'payments_disabled' });
+  expect(await (await show(orderId)).json()).toEqual({ orderId, status: 'pending' });
+  expect(paymentPageUrl).not.toHaveBeenCalled();
+  vi.mocked(verifyPaymentNotification).mockReturnValue(paid(orderId));
+  expect(await (await notice()).text()).toBe('success');
+  const { sharePath } = await (await show(orderId)).json();
+  const query = new URL(sharePath, origin).search;
+  expect((await routeApi(new Request(origin + '/api/trees/' + treeId + query))).status).toBe(200);
+});
 
 it('同一分享意图同时建单只保存一单，未付款时不给链接，另一次生成得到不同订单', async () => {
   const [a, b] = await Promise.all([create(), create()]);

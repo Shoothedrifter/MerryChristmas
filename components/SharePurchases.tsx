@@ -11,13 +11,14 @@ interface SharePurchasesProps {
   editKey: string;
   returnedOrder: string | null;
   canBuy: boolean;
+  historyOnly?: boolean;
 }
 
 function putFirst(orders: ShareOrder[], order: ShareOrder): ShareOrder[] {
   return [order, ...orders.filter((entry) => entry.orderId !== order.orderId)];
 }
 
-export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey, returnedOrder, canBuy }) => {
+export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey, returnedOrder, canBuy, historyOnly = false }) => {
   const [orders, setOrders] = useState<ShareOrder[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(true);
@@ -45,7 +46,7 @@ export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey,
       // 回跳订单还没查清时，让用户先恢复原订单，避免再次下单。
       setLoaded(history.status === 'fulfilled' && checked.status === 'fulfilled');
       if (history.status === 'rejected') setError('Could not load your orders. Try again to recover your links.');
-      else if (checked.status === 'rejected') setError('Could not confirm the returned order. Check its status before paying again.');
+      else if (checked.status === 'rejected') setError('Could not confirm the returned order. Try checking its status again.');
       else if (order?.status === 'closed') setNotice('This order has closed.');
       setBusy(false);
     }
@@ -76,7 +77,7 @@ export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey,
         if (saveEditKey(treeId, editKey)) window.location.assign(order.payUrl);
         else setCheckoutTab(order.payUrl);
       }
-      if (order.status === 'pending' && !checkout) setNotice('Payment is still pending. Check again after you finish in Alipay.');
+      if (order.status === 'pending' && !checkout) setNotice('Payment is still pending.');
     } catch {
       if (live.current) setError('Could not reach checkout or confirm payment. Retry the same order.');
     } finally {
@@ -105,7 +106,7 @@ export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey,
         <div key={order.orderId} className="share-box">
           <p className="order-label">Awaiting payment · CN¥0.99{pending.length > 1 && ' · ' + order.orderId.slice(-8)}</p>
           <div className="order-actions">
-            <button type="button" className="copy" disabled={busy || !canBuy} onClick={() => void handleOrder(order.orderId)}>Continue payment</button>
+            {!historyOnly && <button type="button" className="copy" disabled={busy || !canBuy} onClick={() => void handleOrder(order.orderId)}>Continue payment</button>}
             <button type="button" className="copy" disabled={busy} onClick={() => void handleOrder(order.orderId, false)}>Check status</button>
           </div>
         </div>
@@ -119,7 +120,7 @@ export const SharePurchases: React.FC<SharePurchasesProps> = ({ treeId, editKey,
       </div>}
       {notice && <p className="hint" role="status">{notice}</p>}
       {busy && <p role="status" className="hint">Checking order…</p>}
-      {loaded && !pending.length && (
+      {!historyOnly && loaded && !pending.length && (
         <button type="button" data-buy-share className="footer-share buy-share" disabled={busy || !canBuy}
           onClick={() => void handleOrder()}>
           {paid.length ? 'Buy another link' : 'Buy a view link'} · CN¥0.99

@@ -73,6 +73,19 @@ export async function beginShareOrder(treeId: string, editKey: string, requestId
   return parseOrder(await requestJson(endpoint, editKey, JSON.stringify({ treeId, requestId })), treeId);
 }
 
+export type ShareAccess = { mode: 'free'; sharePath: string } | { mode: 'paid' };
+
+export async function openSharing(treeId: string, editKey: string): Promise<ShareAccess> {
+  const data = await requestJson('/api/share-link', editKey, JSON.stringify({ treeId }));
+  if (data?.mode === 'paid') return { mode: 'paid' };
+  const prefix = '/t/' + treeId + '?s=free.';
+  if (data?.mode === 'free' && typeof data.sharePath === 'string' && data.sharePath.startsWith(prefix)
+    && validRequestId.test(data.sharePath.slice(prefix.length))) {
+    return { mode: 'free', sharePath: data.sharePath };
+  }
+  throw new Error('invalid_share_link');
+}
+
 export async function getShareOrder(treeId: string, editKey: string, orderId: string): Promise<ShareOrder> {
   const query = new URLSearchParams({ treeId, orderId });
   return parseOrder(await requestJson(endpoint + '?' + query, editKey), treeId, orderId);

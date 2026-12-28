@@ -5,9 +5,11 @@ import { parseShareVersion } from '../utils/treeRoute.js';
 export async function mayViewShare(tree: StoredTree, url: URL): Promise<boolean> {
   const ticket = url.searchParams.get('s');
   if (ticket !== null) {
-    if (ticket.startsWith('gift.')) {
-      const { isIssuedGift } = await import('./ownerGift.js');
-      return isIssuedGift(tree.id, ticket.slice('gift.'.length));
+    const separator = ticket.indexOf('.');
+    const kind = ticket.slice(0, separator);
+    if (separator >= 0 && (kind === 'free' || kind === 'gift')) {
+      const { isIssuedLink } = await import('./shareLinks.js');
+      return isIssuedLink(tree.id, kind, ticket.slice(separator + 1));
     }
     const { isIssuedShare } = await import('./shareOrders.js');
     return isIssuedShare(tree.id, ticket);

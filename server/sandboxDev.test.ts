@@ -23,6 +23,7 @@ describe('本机沙箱', () => {
   it('只选用官方配置的服务端 PKCS8 字段，忽略买家资料及外部网关', () => {
     writeFileSync(join(dir, '.alipay-sandbox.json'), JSON.stringify(fixture));
     expect(loadSandboxDevEnv(dir)).toEqual({
+      SHARE_MODE: 'paid',
       ALIPAY_ENV: 'sandbox', ALIPAY_ORIGIN: 'http://127.0.0.1:3000',
       ALIPAY_APP_ID: 'sandbox-id', ALIPAY_SELLER_ID: 'sandbox-seller',
       ALIPAY_PRIVATE_KEY: 'pkcs8', ALIPAY_PUBLIC_KEY: 'gateway-public',

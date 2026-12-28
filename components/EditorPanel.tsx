@@ -307,7 +307,7 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, saved, e
       {/* 对话框放 .panel 外：预览模式面板 hidden 时右上角的 Share / 底部 Photo cards 也要能打开它们 */}
       <MemoryDialog frames={tree.frames} startIndex={memoryStart} sizes={sizes} open={memoryOpen} onClose={() => setMemoryOpen(false)} />
       <ShareDialog treeId={tree.id} editKey={editKey} editUrl={editUrl} returnedOrder={returnedOrder}
-        canBuy={canShare} open={shareOpen} onClose={closeSharing} />
+        canShare={canShare} open={shareOpen} onClose={closeSharing} />
     </>
   );
 };
