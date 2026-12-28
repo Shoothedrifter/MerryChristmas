@@ -294,6 +294,35 @@
 .field input::placeholder {
   color: #b0a18b;
 }
+/* 下拉和 input 同宽同高；appearance: none 去掉系统箭头后，用两条渐变自己画一个 */
+.field select {
+  width: 100%;
+  min-width: 0;
+  height: 43px;
+  padding: 0 12px;
+  border: 1px solid #7b6b4d75;
+  border-radius: 4px;
+  background-color: #080b09a0;
+  background-image: linear-gradient(45deg, transparent 50%, #b0a18b 50%), linear-gradient(135deg, #b0a18b 50%, transparent 50%);
+  background-position: calc(100% - 17px) 50%, calc(100% - 12px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: #f2e8d5;
+  cursor: pointer;
+  transition: background-color 0.16s, border-color 0.16s;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.field select:focus {
+  border-color: var(--gold);
+  background-color: #0e140fb0;
+  box-shadow: 0 0 0 2px #c7aa701b;
+}
+/* 展开的选项列表在 Windows / Linux 上不吃系统深色，自己给底色 */
+.field select option {
+  background: #0b0f0c;
+  color: #f2e8d5;
+}
 .two-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;

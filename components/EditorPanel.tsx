@@ -3,6 +3,7 @@ import type { SaveStatus } from '../services/autoSave';
 import { LIMITS, type TreeData } from '../utils/treeData';
 import type { FrameStyle } from '../utils/photoFrameStyle';
 import { normalizeDeck } from '../utils/deckOrder';
+import { TREE_STYLES, TREE_STYLE_NAMES, type TreeStyle } from '../utils/treeStyles';
 import type { UploadReport } from '../utils/photoUpload';
 import { PhotoDeck, type PhotoSize, type PhotoSizes } from './PhotoDeck';
 import { returnOrderId } from '../services/shareOrderApi';
@@ -194,6 +195,19 @@ export const EditorPanel: React.FC<EditorPanelProps> = ({ tree, status, saved, e
           <div className="two-fields">
             {field('to', 'To', LIMITS.to)}
             {field('from', 'From', LIMITS.from)}
+          </div>
+          {/* 旧树 Blob 里没有 style，下拉按 classic 显示（和 resolveTreeStyle 的兜底一致） */}
+          <div className="field">
+            <div className="field-head">
+              <label htmlFor="tree-style">Tree style</label>
+            </div>
+            <select id="tree-style" data-tree-style value={tree.style ?? 'classic'} onChange={(e) => onChange({ style: e.target.value as TreeStyle })}>
+              {TREE_STYLES.map((s) => (
+                <option key={s} value={s}>
+                  {TREE_STYLE_NAMES[s]}
+                </option>
+              ))}
+            </select>
           </div>
 
           <section
