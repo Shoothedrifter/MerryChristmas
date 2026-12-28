@@ -4,10 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { SharedState } from '../types';
 import {
-  BOW_COUNT,
   GIFT_SCATTER_UP,
-  SNOWFLAKE_COUNT,
-  SNOWMAN_COUNT,
   generateGifts,
   generateOrnamentBalls,
   generateTreeHangers,
@@ -163,12 +160,12 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     [giftParts0, giftParts1, giftParts2],
   );
   // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
-  const { metalBalls, matteBalls, bows, snowflakes, snowmen } = useMemo(() => {
-    const hangers = generateTreeHangers(random);
-    const occupied = [...hangers.bows, ...hangers.snowflakes, ...hangers.snowmen].map((h) => h.position);
+  const { metalBalls, matteBalls, hangerGroups } = useMemo(() => {
+    const hangerGroups = generateTreeHangers(random);
+    const occupied = hangerGroups.flat().map((h) => h.position);
     const all = generateOrnamentBalls(random, [...occupied, ...avoid]);
     return {
-      ...hangers,
+      hangerGroups,
       metalBalls: all.filter((b) => b.finish === 'metal'),
       matteBalls: all.filter((b) => b.finish === 'matte'),
     };
@@ -245,9 +242,9 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         write(meshes, i, h.position);
       });
     };
-    writeHangers(bowRefs.current, bows);
-    writeHangers(snowflakeRefs.current, snowflakes);
-    writeHangers(snowmanRefs.current, snowmen);
+    writeHangers(bowRefs.current, hangerGroups[0] ?? []);
+    writeHangers(snowflakeRefs.current, hangerGroups[1] ?? []);
+    writeHangers(snowmanRefs.current, hangerGroups[2] ?? []);
     const modelMeshes = [...giftRefs.current.flat(2), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current];
     for (const mesh of [metalBallRef.current, matteBallRef.current, ...modelMeshes]) {
       if (mesh) mesh.instanceMatrix.needsUpdate = true;
@@ -289,7 +286,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
           ref={(mesh) => {
             bowRefs.current[i] = mesh;
           }}
-          args={[undefined, undefined, BOW_COUNT]}
+          args={[undefined, undefined, hangerGroups[0]?.length ?? 0]}
           geometry={part.geometry}
           material={part.material}
         />
@@ -301,7 +298,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
           ref={(mesh) => {
             snowflakeRefs.current[i] = mesh;
           }}
-          args={[undefined, undefined, SNOWFLAKE_COUNT]}
+          args={[undefined, undefined, hangerGroups[1]?.length ?? 0]}
           geometry={part.geometry}
           material={part.material}
         />
@@ -313,7 +310,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
           ref={(mesh) => {
             snowmanRefs.current[i] = mesh;
           }}
-          args={[undefined, undefined, SNOWMAN_COUNT]}
+          args={[undefined, undefined, hangerGroups[2]?.length ?? 0]}
           geometry={part.geometry}
           material={part.material}
         />

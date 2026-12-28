@@ -11,7 +11,7 @@ import {
   SWIRL_PER_UNIT_Y,
 } from './particleConstants';
 import { snoise } from './noise';
-import { CLASSIC, type BallFinish, type OrnamentStyle } from './treeStyles';
+import { CLASSIC, type BallFinish, type HangerStyle, type OrnamentStyle } from './treeStyles';
 
 // 这两个类型的定义跟着风格注册表走（treeStyles.ts）；这里 re-export 是为了旧引用不用改
 export type { BallFinish, GiftPaper } from './treeStyles';
@@ -244,37 +244,15 @@ export interface TreeHanger {
   roll: number;
 }
 
-export const BOW_COUNT = 10;
-export const BOW_SIZE: readonly [number, number] = [0.75, 1.0];
-export const SNOWFLAKE_COUNT = 12;
-export const SNOWFLAKE_SIZE: readonly [number, number] = [0.6, 1.3];
-export const SNOWMAN_COUNT = 6;
-export const SNOWMAN_SIZE: readonly [number, number] = [0.8, 1.0];
-
 const HANGER_ALONG_MIN = 0.85;
 const HANGER_ALONG_MAX = 1.0;
-
-// roll 是绕法线的转角，在 ±rollRange 内随机。蝴蝶结和雪花都有明确的上下（飘带 / 挂环朝上），只小幅度歪一点；
-// 雪人没有 roll：它要站直、脸朝外，绕法线转会东倒西歪。
-// yawJitter 是水平朝向在枝条径向基础上的随机偏转：薄片挂件（雪花）如果全都严格径向朝外，侧面看只剩一条边
-const BOW_ROLL_RANGE = (25 * Math.PI) / 180;
-const BOW_YAW_JITTER = (20 * Math.PI) / 180;
-const SNOWFLAKE_ROLL_RANGE = (15 * Math.PI) / 180;
-const SNOWFLAKE_YAW_JITTER = (55 * Math.PI) / 180;
 // 挂件之间（含不同种类）的中心最小距离，约等于最大蝴蝶结的宽度
 const HANGER_MIN_DISTANCE = 1.1;
 
 // occupied 是已占用的挂件位置表（输入输出共用）：新挂件离表里任何位置太近就重采样，
-// 否则蝴蝶结和雪花会各自随机采样、穿在同一个位置
-const generateHangers = (
-  count: number,
-  size: readonly [number, number],
-  tilt: number,
-  rollRange: number,
-  yawJitter: number,
-  occupied: [number, number, number][],
-  random: () => number,
-): TreeHanger[] => {
+// 否则各类挂件会各自随机采样、穿在同一个位置。数量 / 尺寸 / 朝向的参数（count / size / tilt / rollRange / yawJitter）都在 spec 里
+const generateHangers = (spec: HangerStyle, occupied: [number, number, number][], random: () => number): TreeHanger[] => {
+  const { count, size, tilt, rollRange, yawJitter } = spec;
   const hangers: TreeHanger[] = [];
   for (let i = 0; i < count; i++) {
     const spot = sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, HANGER_MIN_DISTANCE, random);
@@ -295,15 +273,11 @@ const generateHangers = (
   return hangers;
 };
 
-// 蝴蝶结的正面几乎水平、略朝上；雪花竖着挂、略朝外；雪人脸朝水平外侧。
-// 树上全部挂件一次生成，三种共用一张占用表互相避让
-export function generateTreeHangers(random: () => number = Math.random): { bows: TreeHanger[]; snowflakes: TreeHanger[]; snowmen: TreeHanger[] } {
+// 树上全部挂件一次生成：按 hangers 表的顺序逐类摆放（先摆的先占位），全部共用一张占用表互相避让。
+// 返回二维数组，第 i 项是 hangers[i] 那一类的挂件；classic 的 tilt / roll / yawJitter 含义见 treeStyles.ts 的 HangerStyle
+export function generateTreeHangers(random: () => number = Math.random, hangers: readonly HangerStyle[] = CLASSIC.ornaments.hangers): TreeHanger[][] {
   const occupied: [number, number, number][] = [];
-  return {
-    bows: generateHangers(BOW_COUNT, BOW_SIZE, 0.2, BOW_ROLL_RANGE, BOW_YAW_JITTER, occupied, random),
-    snowflakes: generateHangers(SNOWFLAKE_COUNT, SNOWFLAKE_SIZE, 0.35, SNOWFLAKE_ROLL_RANGE, SNOWFLAKE_YAW_JITTER, occupied, random),
-    snowmen: generateHangers(SNOWMAN_COUNT, SNOWMAN_SIZE, 0, 0, 0, occupied, random),
-  };
+  return hangers.map((spec) => generateHangers(spec, occupied, random));
 }
 
 // ─── 挂件朝向 ───

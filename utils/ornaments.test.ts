@@ -3,13 +3,13 @@ import { Quaternion, Vector3 } from 'three';
 import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
-  BALL_RADIUS_MAX, BALL_RADIUS_MIN, BOW_COUNT, BOW_SIZE, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
-  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET, SNOWFLAKE_COUNT, SNOWFLAKE_SIZE,
-  SNOWMAN_COUNT, SNOWMAN_SIZE, TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
+  BALL_RADIUS_MAX, BALL_RADIUS_MIN, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
+  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET,
+  TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { CLASSIC } from './treeStyles';
+import { CLASSIC, type HangerStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -212,8 +212,7 @@ describe('generateOrnamentBalls', () => {
   it('传入 avoid 时每个球离这些点至少 0.85', () => {
     for (const seed of SEEDS) {
       const random = createSeededRandom(seed);
-      const { bows, snowflakes, snowmen } = generateTreeHangers(random);
-      const occupied = [...bows, ...snowflakes, ...snowmen].map((h) => h.position);
+      const occupied = generateTreeHangers(random).flat().map((h) => h.position);
       for (const b of generateOrnamentBalls(random, occupied)) {
         for (const p of occupied) expect(dist(b.position, p), `球 (${b.position}) 离挂件 (${p}) 太近`).toBeGreaterThanOrEqual(0.85 - 1e-9);
       }
@@ -222,29 +221,25 @@ describe('generateOrnamentBalls', () => {
 });
 
 describe('generateTreeHangers', () => {
-  const hangers = generateTreeHangers(createSeededRandom(2028));
-  const all = [...hangers.bows, ...hangers.snowflakes, ...hangers.snowmen];
+  // classic 的挂件参数从这里起就是字面值（数量 / 尺寸 / 角度）：谁改了 CLASSIC.ornaments.hangers 这组测试会挂
+  const [bows, snowflakes, snowmen] = generateTreeHangers(createSeededRandom(2028));
+  const all = [...bows, ...snowflakes, ...snowmen];
   it('蝴蝶结 10 / 雪花 12 / 雪人 6', () => {
-    expect(hangers.bows).toHaveLength(BOW_COUNT);
-    expect(hangers.snowflakes).toHaveLength(SNOWFLAKE_COUNT);
-    expect(hangers.snowmen).toHaveLength(SNOWMAN_COUNT);
-    expect([BOW_COUNT, SNOWFLAKE_COUNT, SNOWMAN_COUNT]).toEqual([10, 12, 6]);
+    expect(bows).toHaveLength(10);
+    expect(snowflakes).toHaveLength(12);
+    expect(snowmen).toHaveLength(6);
   });
   it('尺寸在各自范围内：蝴蝶结 [0.75, 1.0]、雪花 [0.6, 1.3]、雪人 [0.8, 1.0]', () => {
     const inRange = (list: TreeHanger[], range: readonly [number, number]) => {
       for (const h of list) { expect(h.size).toBeGreaterThanOrEqual(range[0] - 1e-9); expect(h.size).toBeLessThanOrEqual(range[1] + 1e-9); }
     };
-    expect(BOW_SIZE).toEqual([0.75, 1.0]);
-    expect(SNOWFLAKE_SIZE).toEqual([0.6, 1.3]);
-    expect(SNOWMAN_SIZE).toEqual([0.8, 1.0]);
-    inRange(hangers.bows, BOW_SIZE);
-    inRange(hangers.snowflakes, SNOWFLAKE_SIZE);
-    inRange(hangers.snowmen, SNOWMAN_SIZE);
+    inRange(bows, [0.75, 1.0]);
+    inRange(snowflakes, [0.6, 1.3]);
+    inRange(snowmen, [0.8, 1.0]);
   });
   it('任意两个挂件（含不同种类）中心距 ≥ 1.1，多组种子都不穿插', () => {
     for (const seed of SEEDS) {
-      const { bows, snowflakes, snowmen } = generateTreeHangers(createSeededRandom(seed));
-      const list = [...bows, ...snowflakes, ...snowmen];
+      const list = generateTreeHangers(createSeededRandom(seed)).flat();
       for (let i = 0; i < list.length; i++)
         for (let j = i + 1; j < list.length; j++)
           expect(dist(list[i].position, list[j].position), `种子 ${seed}：挂件 ${i} 和 ${j} 距离 ${dist(list[i].position, list[j].position)}`).toBeGreaterThanOrEqual(1.1 - 1e-9);
@@ -257,17 +252,17 @@ describe('generateTreeHangers', () => {
     }
   });
   it('正面朝枝条径向：水平偏转蝴蝶结 ≤ 20°、雪花 ≤ 55°、雪人 0', () => {
-    for (const h of hangers.bows) expect(yawFromRadial(h)).toBeLessThanOrEqual(20 * DEG + 1e-9);
-    for (const h of hangers.snowflakes) expect(yawFromRadial(h)).toBeLessThanOrEqual(55 * DEG + 1e-9);
-    for (const h of hangers.snowmen) expect(yawFromRadial(h)).toBeLessThanOrEqual(1e-9);
+    for (const h of bows) expect(yawFromRadial(h)).toBeLessThanOrEqual(20 * DEG + 1e-9);
+    for (const h of snowflakes) expect(yawFromRadial(h)).toBeLessThanOrEqual(55 * DEG + 1e-9);
+    for (const h of snowmen) expect(yawFromRadial(h)).toBeLessThanOrEqual(1e-9);
   });
   it('roll 范围：蝴蝶结 ±25°、雪花 ±15°、雪人不转', () => {
-    for (const h of hangers.bows) expect(Math.abs(h.roll)).toBeLessThanOrEqual(25 * DEG + 1e-9);
-    for (const h of hangers.snowflakes) expect(Math.abs(h.roll)).toBeLessThanOrEqual(15 * DEG + 1e-9);
-    for (const h of hangers.snowmen) expect(h.roll).toBeCloseTo(0, 10);
+    for (const h of bows) expect(Math.abs(h.roll)).toBeLessThanOrEqual(25 * DEG + 1e-9);
+    for (const h of snowflakes) expect(Math.abs(h.roll)).toBeLessThanOrEqual(15 * DEG + 1e-9);
+    for (const h of snowmen) expect(h.roll).toBeCloseTo(0, 10);
   });
   it('都挂在枝条外侧 85%–100%', () => { for (const h of all) expectOnBranchEdge(h.position, 0.85, 1.0); });
-  it('确定性', () => expect(generateTreeHangers(createSeededRandom(2028))).toEqual(hangers));
+  it('确定性', () => expect(generateTreeHangers(createSeededRandom(2028))).toEqual([bows, snowflakes, snowmen]));
 });
 
 describe('hangerRotation', () => {
@@ -351,14 +346,36 @@ describe('散开后不穿地（地面在树局部 y = TREE_BASE_Y）', () => {
   });
   it('挂件（蝴蝶结 / 雪花 / 雪人）：中心到底面按半个 size 算，底面始终在地面之上', () => {
     for (const seed of SEEDS) {
-      const h = generateTreeHangers(createSeededRandom(seed));
-      for (const x of [...h.bows, ...h.snowflakes, ...h.snowmen]) {
+      const h = generateTreeHangers(createSeededRandom(seed)).flat();
+      for (const x of h) {
         for (const t of TIMES) {
           scatterPose(x.position, 1, t, o);
           expect(o[1] - x.size / 2, `seed ${seed} t=${t}`).toBeGreaterThan(TREE_BASE_Y);
         }
       }
     }
+  });
+});
+
+describe('generateTreeHangers 按 hangers 表', () => {
+  it('两项（去掉雪人）：返回长度 2，各组数量对应 count，互相避让', () => {
+    const [bow, snowflake] = CLASSIC.ornaments.hangers;
+    const groups = generateTreeHangers(createSeededRandom(11), [bow, snowflake]);
+    expect(groups).toHaveLength(2);
+    expect(groups[0]).toHaveLength(10);
+    expect(groups[1]).toHaveLength(12);
+    const all = groups.flat();
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) expect(dist(all[i].position, all[j].position)).toBeGreaterThanOrEqual(1.1 - 1e-9);
+  });
+  it('空表 → []', () => {
+    expect(generateTreeHangers(createSeededRandom(1), [])).toEqual([]);
+  });
+  it('两类共用一个模型、tilt 不同：两组的 facing.y 对应各自的 tilt', () => {
+    const a: HangerStyle = { model: 'snowflake_champagne', count: 3, size: [0.6, 1.3], tilt: 0.35, rollRange: 0, yawJitter: 0 };
+    const b: HangerStyle = { ...a, count: 3, tilt: 0.9 };
+    const [ga, gb] = generateTreeHangers(createSeededRandom(13), [a, b]);
+    for (const h of ga) expect(h.facing[1]).toBeCloseTo(0.35 / Math.hypot(1, 0.35), 6);
+    for (const h of gb) expect(h.facing[1]).toBeCloseTo(0.9 / Math.hypot(1, 0.9), 6);
   });
 });
 
