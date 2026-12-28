@@ -15,26 +15,31 @@ describe('注册表完整性', () => {
     }
     expect(Object.keys(TREE_STYLE_NAMES).sort()).toEqual([...TREE_STYLES].sort());
   });
-  it('palette 六色、balls / gifts / lighting / glow 的 hex 都是 #rrggbb', () => {
-    const L = CLASSIC.lighting;
-    const hexes: string[] = [
-      ...Object.values(CLASSIC.particles.palette),
-      ...CLASSIC.ornaments.balls.map(([, hex]) => hex),
-      ...CLASSIC.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
-      L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
-      CLASSIC.glow.spiral, ...CLASSIC.glow.starDust, CLASSIC.glow.topStar.color, CLASSIC.glow.topStar.emissive, CLASSIC.glow.topStar.light,
-    ];
-    for (const h of hexes) expect(h).toMatch(HEX);
-    for (const [f] of CLASSIC.ornaments.balls) expect(['metal', 'matte']).toContain(f);
-  });
-  it('balls 各项 count 之和 = ballCount', () => {
-    expect(CLASSIC.ornaments.balls.reduce((s, [, , n]) => s + n, 0)).toBe(CLASSIC.ornaments.ballCount);
-  });
-  it('hangers 每项的 model 都在 ORNAMENT_MODELS 里、count > 0', () => {
-    for (const h of CLASSIC.ornaments.hangers) {
-      expect(h.model in ORNAMENT_MODELS).toBe(true);
-      expect(h.count).toBeGreaterThan(0);
-    }
+  // 三条规则遍历注册表里的每个风格而不只查 classic：加风格 = 加一个对象，数值错误要在 npm test 暴露，
+  // 而不是等 Ornaments 的 useMemo 抛错、被 SceneBoundary 兜住变成舞台黑屏（spec §7.7 / §8.2）
+  describe.each(TREE_STYLES)('%s', (id) => {
+    const s = TREE_STYLE_DEFS[id];
+    it('palette 六色、balls / gifts / lighting / glow 的 hex 都是 #rrggbb', () => {
+      const L = s.lighting;
+      const hexes: string[] = [
+        ...Object.values(s.particles.palette),
+        ...s.ornaments.balls.map(([, hex]) => hex),
+        ...s.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
+        L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
+        s.glow.spiral, ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
+      ];
+      for (const h of hexes) expect(h).toMatch(HEX);
+      for (const [f] of s.ornaments.balls) expect(['metal', 'matte']).toContain(f);
+    });
+    it('balls 各项 count 之和 = ballCount', () => {
+      expect(s.ornaments.balls.reduce((sum, [, , n]) => sum + n, 0)).toBe(s.ornaments.ballCount);
+    });
+    it('hangers 每项的 model 都在 ORNAMENT_MODELS 里、count > 0', () => {
+      for (const h of s.ornaments.hangers) {
+        expect(h.model in ORNAMENT_MODELS).toBe(true);
+        expect(h.count).toBeGreaterThan(0);
+      }
+    });
   });
   it('GIFT_MODELS 三个都在 ORNAMENT_MODELS 里', () => {
     for (const m of GIFT_MODELS) expect(m in ORNAMENT_MODELS).toBe(true);
