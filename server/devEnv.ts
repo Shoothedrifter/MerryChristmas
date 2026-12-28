@@ -24,6 +24,7 @@ export function loadSandboxDevEnv(dir: string, port = 3000): Record<string, stri
   }
   const app = data?.appIds?.[0];
   const env = {
+    SHARE_MODE: 'paid',
     ALIPAY_ENV: 'sandbox',
     ALIPAY_ORIGIN: `http://127.0.0.1:${port}`,
     ALIPAY_APP_ID: app?.appId,

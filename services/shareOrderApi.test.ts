@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { beginShareOrder, clearPurchaseRequestId, getShareOrder, listShareOrders, purchaseRequestId, returnOrderId } from './shareOrderApi';
+import { beginShareOrder, clearPurchaseRequestId, getShareOrder, listShareOrders, openSharing, purchaseRequestId, returnOrderId } from './shareOrderApi';
 
 const treeId = 'AbCdEf012345';
 const editKey = 'editor-secret';
@@ -16,6 +16,22 @@ const respond = (body: unknown, status = 200) => {
 };
 
 afterEach(() => { vi.unstubAllGlobals(); });
+
+it('打开分享只向本站提交编辑凭证，接受本站当前树的免费链接或明确的收费模式', async () => {
+  const free = { mode: 'free', sharePath: '/t/' + treeId + '?s=free.' + 'a'.repeat(32) };
+  const fetcher = respond(free);
+  expect(await openSharing(treeId, editKey)).toEqual(free);
+  expect(fetcher).toHaveBeenCalledWith('/api/share-link', expect.objectContaining({
+    method: 'POST', headers: { Authorization: 'Bearer ' + editKey, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ treeId }),
+  }));
+  respond({ mode: 'paid' });
+  expect(await openSharing(treeId, editKey)).toEqual({ mode: 'paid' });
+  for (const body of [{ mode: 'unknown' }, { ...free, sharePath: free.sharePath + '#k=key' }]) {
+    respond(body);
+    await expect(openSharing(treeId, editKey)).rejects.toThrow();
+  }
+});
 
 describe('分享链接购买', () => {
   it('购买意图在页面恢复后复用，请求号由浏览器产生，明确新购才换号', () => {

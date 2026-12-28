@@ -109,7 +109,7 @@ components/
   EditorPanel.tsx           Editor panel: title / to / from / photos, autosave status
   PhotoDeck.tsx             Photo card stack in the editor
   MemoryDialog.tsx          "Photo cards" dialog in preview mode
-  ShareDialog.tsx           Buy a share link, recover an order, or copy a view or private edit link
+  ShareDialog.tsx           Copy a free view link or a private edit link; display checkout when enabled
   CopyButton.tsx            Copy to clipboard: navigator.clipboard, falling back to execCommand
   useAutoSave.ts            Binds createAutoSave to React state
   FilmGrain.tsx             Faint noise overlay on top of the canvas and UI
@@ -160,11 +160,13 @@ For local development: `npx vercel login` → `npx vercel link` → `npx vercel 
 
 ### Links
 
-New share links cost CNY 0.99 each and include a server-issued ticket. Legacy URLs at `/t/<id>` continue to work for existing trees. The edit link is `/edit/<id>#k=<key>` — keep it to yourself; anyone who has it can edit the tree.
+Sharing is free by default. Open Share to copy the reusable view link for your tree. Previously issued links still work. Legacy URLs at `/t/<id>` continue to work for existing trees. The edit link is `/edit/<id>#k=<key>` — keep it to yourself; anyone who has it can edit the tree.
 
 ### 个人支付宝网页收款
 
 #### 正式收款上线待办
+
+默认采用免费模式，普通编辑者保存后点击 Share 即可复制观看链接。服务端不创建新支付订单，也不为待付款订单生成收银台地址。需要恢复每条新链接 0.99 元的收款流程时，在对应 Vercel 环境设置 `SHARE_MODE=paid` 并重新部署。此前签发的免费、赠送及已付款链接沿用各自的观看权限。
 
 - [x] 已为 `OpenApp_969036_FN1p` 在 Vercel Production 配置 `ALIPAY_ENV`、`ALIPAY_ORIGIN`、`ALIPAY_APP_ID`、`ALIPAY_SELLER_ID` 和 `ALIPAY_PUBLIC_KEY`。
 - [ ] 由项目所有者在 Vercel Production 添加 `ALIPAY_PRIVATE_KEY`，开启 Sensitive，私钥只填入 Vercel。
@@ -192,7 +194,7 @@ New share links cost CNY 0.99 each and include a server-issued ticket. Legacy UR
 
 #### 站主赠送观看链接
 
-站主打开 `/create?owner=1` 建树。已有树可在原编辑地址加上 `?owner=1`，保留地址末尾已有的 `#k=…`。保存后打开 Share，输入站主兑换码，复制生成的观看链接发给朋友。朋友可直接打开和转发。每棵树只签发一条赠送链接，重复兑换可找回同一条。普通编辑器保留 0.99 元支付宝购买入口。
+付费模式下，站主打开 `/create?owner=1` 建树。已有树可在原编辑地址加上 `?owner=1`，保留地址末尾已有的 `#k=…`。保存后打开 Share，输入站主兑换码，复制生成的观看链接发给朋友。朋友可直接打开和转发。每棵树只签发一条赠送链接，重复兑换可找回同一条。普通编辑器保留 0.99 元支付宝购买入口。
 
 服务端用 `OWNER_GIFT_CODE_SHA256` 校验兑换码。用密码生成器生成高强度随机码，只把其 SHA-256 摘要（64 位小写十六进制）配置到对应的 Vercel 环境。删除变量并重新部署即可关闭新兑换；此前已发出的观看链接继续有效。
 

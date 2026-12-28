@@ -5,6 +5,7 @@ import { SHARE_AMOUNT, paymentEnvironment, paymentPageUrl, queryPayment, verifyP
 import { requireBlobTokens } from './blob.js';
 import { bearerToken, loadTreeOr404, requireSameOrigin } from './handlers.js';
 import { HttpError, json } from './http.js';
+import { paidSharingEnabled } from './shareLinks.js';
 import { verifyEditKey } from './keys.js';
 
 interface Order {
@@ -114,7 +115,7 @@ function publicOrder(order: Order, checkoutRequest?: Request) {
   if (order.status === 'paid' && order.shareToken) {
     return { ...base, sharePath: `/t/${order.treeId}?s=${order.id}.${order.shareToken}` };
   }
-  if (order.status === 'pending' && checkoutRequest) {
+  if (order.status === 'pending' && checkoutRequest && paidSharingEnabled()) {
     requirePaymentSite(checkoutRequest);
     return { ...base, payUrl: paymentPageUrl(order.id, order.treeId) };
   }
@@ -166,6 +167,7 @@ export async function shareOrders(request: Request): Promise<Response> {
   const key = bearerToken(request);
   if (!key || !verifyEditKey(key, tree.editKeyHash)) throw new HttpError(401, 'unauthorized');
   if (requestId !== undefined) {
+    if (!paidSharingEnabled()) throw new HttpError(409, 'payments_disabled');
     return json(200, publicOrder(await createOrder(tree.id, requestId, request), request), noStore);
   }
 
