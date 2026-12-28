@@ -99,8 +99,9 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
   const ambientRef = useRef<THREE.AmbientLight>(null);
   const bloomLights = useMemo(() => [ambientRef], []);
-  // 有树时随机源按 seed 播种；同一个人每次打开 /t/<id> 看到的装饰布局都一样
-  const random = useMemo(() => (tree ? createSeededRandom(tree.seed) : Math.random), [tree?.seed]);
+  // 有树时随机源按 seed 播种；同一个人每次打开 /t/<id> 看到的装饰布局都一样。
+  // 切风格也要重新播种：Ornaments 的 useMemo 依赖风格表会重跑，接着一条已推进的随机流跑会让礼物 / 球的布局跟着漂
+  const random = useMemo(() => (tree ? createSeededRandom(tree.seed) : Math.random), [tree?.seed, treeStyle]);
   // 相框位必须在 Ornaments 之前消耗 random（父组件的 useMemo 先于子组件执行），
   // 消耗顺序决定了同 seed 可重现；装饰球避开这些点，相框本身也挂在上面
   const frameSlots = useMemo(() => (tree ? generateFrameSlots(random) : []), [random]);
