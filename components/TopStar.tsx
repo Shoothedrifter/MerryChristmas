@@ -4,9 +4,12 @@ import { Float } from '@react-three/drei';
 import * as THREE from 'three';
 import { SharedState } from '../types';
 import { BLOOM_LAYER } from '../utils/particleConstants';
+import { CLASSIC, type GlowStyle } from '../utils/treeStyles';
 
 interface TopStarProps {
   sharedState: React.MutableRefObject<SharedState>;
+  /** 材质色 / 自发光色 / 自带点光的色，默认 classic */
+  topStar?: GlowStyle['topStar'];
 }
 
 // 树顶星各项运动速度都按「每秒」计，乘上帧间隔 delta 后与帧率无关
@@ -17,7 +20,7 @@ const STAR_POSITION_DAMPING = 6;    // 升降的平滑速率
 
 // 树顶的立体五角星：待机时缓慢自转并轻微摇摆，炸开时加速旋转并向上升。
 // 用世界坐标 (0, 6, 0)，不跟树 group 一起偏移。
-export const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
+export const TopStar: React.FC<TopStarProps> = ({ sharedState, topStar = CLASSIC.glow.topStar }) => {
   const groupRef = useRef<THREE.Group>(null);
   const meshRef = useRef<THREE.Mesh>(null);
   const baseY = 6;
@@ -78,8 +81,8 @@ export const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
         <mesh ref={meshRef}>
           <extrudeGeometry args={[starShape, extrudeSettings]} />
           <meshStandardMaterial
-            color="#FFD700"
-            emissive="#FFAA00"
+            color={topStar.color}
+            emissive={topStar.emissive}
             emissiveIntensity={4}
             toneMapped={false}
             roughness={0.1}
@@ -87,7 +90,7 @@ export const TopStar: React.FC<TopStarProps> = ({ sharedState }) => {
           />
         </mesh>
         {/* 树顶星自带一盏暖光，照亮附近的枝尖 */}
-        <pointLight distance={20} intensity={8} color="#FFD700" />
+        <pointLight distance={20} intensity={8} color={topStar.light} />
       </Float>
     </group>
   );

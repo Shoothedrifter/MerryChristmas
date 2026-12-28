@@ -4,28 +4,31 @@ import * as THREE from 'three';
 import type { SharedState } from '../types';
 import { BASE_POINT_SIZE, BLOOM_LAYER, PARTICLE_COUNT } from '../utils/particleConstants';
 import { generateTreePointAttributes } from '../utils/particleAttributes';
+import { CLASSIC, type ParticleStyle } from '../utils/treeStyles';
 import { POINTS_FRAG, TREE_POINTS_VERT } from '../shaders/treePoints';
 
 interface TreePointsProps {
   sharedState: React.MutableRefObject<SharedState>;
   seed?: number;
+  /** 粒子的调色板和取色概率，默认 classic；要传注册表里的稳定引用 */
+  particles?: ParticleStyle;
 }
 
 // 整棵树的粒子云：5 万个点一次上传到 GPU，之后每帧只改 uniforms，所有运动都在顶点着色器里算。
 // 挂在带 position=[0, -2, 0] 偏移的树 group 里；粒子的 y 范围 −7..7 是树局部坐标。
-export const TreePoints: React.FC<TreePointsProps> = ({ sharedState, seed }) => {
+export const TreePoints: React.FC<TreePointsProps> = ({ sharedState, seed, particles = CLASSIC.particles }) => {
   const pointsRef = useRef<THREE.Points>(null);
   const dpr = useThree((s) => s.viewport.dpr);
-  // 同一棵树复用静态几何，逐帧动画只更新 uniforms。
+  // 同一棵树复用静态几何，逐帧动画只更新 uniforms。particles 是切风格重建几何的触发点（aColor 烘在 attribute 里）。
   const geometry = useMemo(() => {
-    const attrs = generateTreePointAttributes(PARTICLE_COUNT, seed);
+    const attrs = generateTreePointAttributes(PARTICLE_COUNT, seed, particles);
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(attrs.position, 3));
     g.setAttribute('aExplodeDir', new THREE.BufferAttribute(attrs.aExplodeDir, 3));
     g.setAttribute('aColor', new THREE.BufferAttribute(attrs.aColor, 3));
     g.setAttribute('aRandom', new THREE.BufferAttribute(attrs.aRandom, 4));
     return g;
-  }, [seed]);
+  }, [seed, particles]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const uniforms = useMemo(() => ({
     uTime: { value: 0 }, uExpansion: { value: 0 }, uPixelRatio: { value: dpr }, uSize: { value: BASE_POINT_SIZE },

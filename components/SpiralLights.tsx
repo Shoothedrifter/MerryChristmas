@@ -3,13 +3,14 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { SharedState } from '../types';
 import { BLOOM_LAYER } from '../utils/particleConstants';
-import { SPIRAL_GOLD, buildSpiralLightAttributes } from '../utils/spiral';
+import { buildSpiralLightAttributes } from '../utils/spiral';
+import { CLASSIC } from '../utils/treeStyles';
 import { POINTS_FRAG } from '../shaders/treePoints';
 import { SPIRAL_LIGHTS_VERT } from '../shaders/spiralLights';
 
-// 金色螺旋光带：几条光带沿圆锥面从树底绕到树顶，每条由一串"头 + 拖尾"的点组成。
+// 螺旋光带（颜色来自风格 glow.spiral，classic 是金色）：几条光带沿圆锥面从树底绕到树顶，每条由一串"头 + 拖尾"的点组成。
 // 位置全在顶点着色器里按 uTime 算，CPU 每帧只更新 uniforms。挂在树 group 里，用树局部坐标。
-export const SpiralLights: React.FC<{ sharedState: React.MutableRefObject<SharedState> }> = ({ sharedState }) => {
+export const SpiralLights: React.FC<{ sharedState: React.MutableRefObject<SharedState>; color?: string }> = ({ sharedState, color = CLASSIC.glow.spiral }) => {
   const pointsRef = useRef<THREE.Points>(null);
   const dpr = useThree((s) => s.viewport.dpr);
   // position 全 0（真实位置在 shader 里算），只有 aT0 / aTrail / aSpiral 三个静态 attribute
@@ -27,9 +28,11 @@ export const SpiralLights: React.FC<{ sharedState: React.MutableRefObject<Shared
     uTime: { value: 0 },
     uExpansion: { value: 0 },
     uPixelRatio: { value: dpr },
-    uGold: { value: new THREE.Color(SPIRAL_GOLD) },
+    uGold: { value: new THREE.Color(color) },
   }), []);
   useEffect(() => { uniforms.uPixelRatio.value = dpr; }, [dpr, uniforms]);
+  // 切风格只换色、不重建几何
+  useEffect(() => { uniforms.uGold.value.set(color); }, [color, uniforms]);
   // 材质自己 new、用 material prop 传入，原因见 TreePoints（R3F 会浅拷贝 <shaderMaterial uniforms> 里的每个 uniform）
   const material = useMemo(() => new THREE.ShaderMaterial({
     uniforms, vertexShader: SPIRAL_LIGHTS_VERT, fragmentShader: POINTS_FRAG,

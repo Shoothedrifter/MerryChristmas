@@ -19,8 +19,7 @@ export const STAR_DUST_LAYERS: readonly StarDustLayer[] = [
 export const NEAR_Y_MIN = -8;
 export const NEAR_Y_MAX = 8;
 export const STAR_DUST_COUNT = 5900;
-export const STAR_DUST_WARM_WHITE = '#fff4e0';
-export const STAR_DUST_PALE_GOLD = '#f2c879';
+// 两个颜色在 treeStyles.ts 的 GlowStyle.starDust（渲染层 StarDust 接 prop），这里不再放常量
 
 export interface StarDustAttributes {
   position: Float32Array; // xyz，世界坐标

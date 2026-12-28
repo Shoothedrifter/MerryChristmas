@@ -14,7 +14,7 @@ export const TRAIL_LENGTH = 12; // 每颗头后面挂几个拖尾点
 export const TRAIL_SPAN = 0.035; // 拖尾在 t 上的总长度
 export const SPIRAL_HEAD_SIZE = 9; // 头部粒径（像素基准）
 export const SPIRAL_POINT_COUNT = SPIRAL_COUNT * HEAD_COUNT * TRAIL_LENGTH; // 9600
-export const SPIRAL_GOLD = '#f2c879';
+// 光带的颜色在 treeStyles.ts 的 GlowStyle.spiral（渲染层 SpiralLights 接 prop），这里不再放常量
 
 // 螺旋上参数 t ∈ [0, 1] 处的点（树局部坐标），不含 time。phase 是这条光带的起始方位角。
 export function spiralPoint(t: number, phase: number, out?: [number, number, number]): [number, number, number] {
