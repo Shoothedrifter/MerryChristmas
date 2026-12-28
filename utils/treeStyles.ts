@@ -1,0 +1,160 @@
+// 树的风格注册表：一棵树"长什么样"的全部参数（粒子调色板、装饰配额和配色、灯光和背景、自发光）都在一个 TreeStyleDefinition 里。
+// 渲染层（Scene / TreePoints / Ornaments / 光带和星尘）只读这里，不读模块常量——加一个风格 = 加一个对象（+ 新模型时加资产），不碰渲染组件。
+// 这里的数值原来散在 particleAttributes.ts / ornaments.ts / Scene.tsx / spiral.ts / starDust.ts / TopStar.tsx 的常量里，原样搬进 CLASSIC；
+// 零回归靠 treeStyles.test.ts 用字面值锁住 CLASSIC 的每个值。
+// 这个文件不 import ornaments.ts / particleAttributes.ts（它们反过来从这里取默认值），不然循环引用。
+import type { OrnamentModel } from './ornamentModels';
+
+/** 注册表；顺序 = 面板下拉的顺序。加风格：这里加 id、TREE_STYLE_NAMES 加显示名、TREE_STYLE_DEFS 加完整对象（四层显式填满） */
+export const TREE_STYLES = ['classic'] as const;
+export type TreeStyle = (typeof TREE_STYLES)[number];
+
+export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
+export type BallFinish = 'metal' | 'matte';
+
+// 包装纸颜色变体：hex = null 用模型原色（酒红 / 香槟 / 红宝石），否则替换包装纸的 color，丝带和点缀不动；
+// key 是色系，叠放的小盒按它和底盒错开（酒红 / 红宝石同属 red，金黄 / 香槟同属 gold，只看 hex 会漏掉这两种撞色）
+export interface GiftPaper {
+  key: 'red' | 'green' | 'gold' | 'ivory';
+  hex: string | null;
+}
+
+/** 粒子云：调色板 + pickPaletteKey 的概率 + 每粒子的亮度系数 */
+export interface ParticleStyle {
+  /** 十六进制是 sRGB；THREE.Color 构造时转成线性空间，shader 里直接相加才是物理上正确的混色 */
+  palette: Readonly<Record<PaletteKey, string>>;
+  /** 金 / 暖白点缀的概率沿枝条（0 根部 → 1 梢部）从 from 升到 to；点缀里 gold 占 goldShare，其余 warmWhite */
+  sparkle: { from: number; to: number; goldShare: number };
+  /** 非点缀粒子里 green 占的比例，其余 deepGreen */
+  greenShare: number;
+  /** 每粒子的亮度系数在 [min, max] 随机；树干整体乘 trunk */
+  brightness: { min: number; max: number; trunk: number };
+}
+
+/** 枝上挂件的一类：用哪个模型、几个、多大、怎么朝 */
+export interface HangerStyle {
+  model: OrnamentModel;
+  count: number;
+  /** 尺寸在 [min, max] 随机 */
+  size: readonly [number, number];
+  /** 正面法线的向上分量（0 = 水平朝外；蝴蝶结几乎水平略朝上，雪花竖着挂略朝外，雪人脸朝外） */
+  tilt: number;
+  /** 绕法线的随机转角半幅（弧度）。有明确上下的挂件只小幅度歪一点；雪人没有 roll，绕法线转会东倒西歪 */
+  rollRange: number;
+  /** 水平朝向在枝条径向上的随机偏转半幅（弧度）：薄片挂件如果全都严格径向朝外，侧面看只剩一条边 */
+  yawJitter: number;
+}
+
+/** 装饰：树底的礼物盒、枝上的球和挂件 */
+export interface OrnamentStyle {
+  ballCount: number;
+  /** 配额：展开打乱后按序分配，保证每次各色的数量一致；各项 count 之和必须 = ballCount（注册表测试校验） */
+  balls: ReadonlyArray<readonly [finish: BallFinish, hex: string, count: number]>;
+  /** 三种礼物盒（方盒 / 高盒 / 扁盒）各自的包装纸变体，形状固定（4 / 3 / 3）——配额表 INNER_QUOTA / OUTER_QUOTA 按这个形状索引 */
+  gifts: readonly [readonly GiftPaper[], readonly GiftPaper[], readonly GiftPaper[]];
+  /** 枝上挂件；顺序 = 摆放顺序（先摆的先占位、共用一张避让表，换顺序 = 换随机序列）。classic = 蝴蝶结 / 雪花 / 雪人 */
+  hangers: readonly HangerStyle[];
+}
+
+/** Environment 里的一块 Lightformer；position / scale 要直接传给 R3F prop，所以是 mutable tuple */
+export interface LightformerSpec {
+  form: 'circle' | 'rect';
+  intensity: number;
+  color: string;
+  position: [number, number, number];
+  scale: number | [number, number, number];
+}
+
+/** 舞台的灯光和背景 */
+export interface LightingStyle {
+  background: string;
+  floor: string;
+  ambient: { intensity: number; color: string };
+  spot: { position: [number, number, number]; angle: number; penumbra: number; intensity: number; color: string };
+  point: { position: [number, number, number]; intensity: number; color: string };
+  lightformers: ReadonlyArray<LightformerSpec>;
+}
+
+/** 自发光：螺旋光带、星尘、树顶星 */
+export interface GlowStyle {
+  spiral: string;
+  /** [暖白, 淡金]，shader 里按 aRandom.x mix */
+  starDust: readonly [string, string];
+  /** 树顶星的材质色 / 自发光色 / 自带点光的色 */
+  topStar: { color: string; emissive: string; light: string };
+}
+
+export interface TreeStyleDefinition {
+  id: TreeStyle;
+  name: string;
+  particles: ParticleStyle;
+  ornaments: OrnamentStyle;
+  lighting: LightingStyle;
+  glow: GlowStyle;
+}
+
+export function isTreeStyle(v: unknown): v is TreeStyle {
+  return typeof v === 'string' && (TREE_STYLES as readonly string[]).includes(v);
+}
+
+/** 面板 <option> 的显示名 */
+export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic' };
+
+export const CLASSIC: TreeStyleDefinition = {
+  id: 'classic',
+  name: 'Classic',
+  particles: {
+    // particleAttributes.ts 的 PALETTE
+    palette: { deepGreen: '#0f5c46', green: '#1e8a6a', gold: '#f2c879', warmWhite: '#fff4e0', trunk: '#4a3520', fillGreen: '#0b3d2e' },
+    // pickPaletteKey：0.1 + 0.3 * along，random() < 0.7 → gold
+    sparkle: { from: 0.1, to: 0.4, goldShare: 0.7 },
+    greenShare: 0.75,
+    // MIN_BRIGHTNESS / MAX_BRIGHTNESS / TRUNK_BRIGHTNESS
+    brightness: { min: 0.6, max: 1.4, trunk: 0.7 },
+  },
+  ornaments: {
+    // ornaments.ts 的 BALL_COUNT + BALL_COLORS；色值在 Ornaments.tsx 的 BALL_COLORS
+    ballCount: 48,
+    balls: [['metal', '#FFD700', 20], ['metal', '#D4D7DE', 7], ['matte', '#B8202A', 13], ['matte', '#FFF4E0', 8]],
+    // ornaments.ts 的 GIFT_VARIANTS：方盒（金丝带 + 烫金星）/ 高盒（酒红丝带）/ 扁盒（金丝带）
+    gifts: [
+      [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'gold', hex: '#D4AF37' }, { key: 'ivory', hex: '#F2E6CC' }],
+      [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }],
+      [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }],
+    ],
+    // ornaments.ts 的 BOW_* / SNOWFLAKE_* / SNOWMAN_*；顺序 = 摆放顺序，不能换
+    hangers: [
+      { model: 'bow_cranberry_satin', count: 10, size: [0.75, 1.0], tilt: 0.2, rollRange: (25 * Math.PI) / 180, yawJitter: (20 * Math.PI) / 180 },
+      { model: 'snowflake_champagne', count: 12, size: [0.6, 1.3], tilt: 0.35, rollRange: (15 * Math.PI) / 180, yawJitter: (55 * Math.PI) / 180 },
+      { model: 'snowman_vintage', count: 6, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
+    ],
+  },
+  lighting: {
+    // Scene.tsx 的 <color attach="background">、地板、三盏灯、Environment 里的 Lightformer
+    background: '#010101',
+    floor: '#050505',
+    ambient: { intensity: 0.4, color: '#ffeebb' },
+    spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#ffddaa' },
+    point: { position: [-10, 10, -10], intensity: 400, color: '#ffcc88' },
+    lightformers: [
+      { form: 'circle', intensity: 3, color: '#ffddaa', position: [0, 12, 0], scale: 20 },
+      { form: 'rect', intensity: 2, color: '#ffcc88', position: [0, 12, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffaa55', position: [7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffcc88', position: [-7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffeebb', position: [0, 12, 7], scale: [8, 3, 1] },
+    ],
+  },
+  glow: {
+    // utils/spiral.ts 的 SPIRAL_GOLD、utils/starDust.ts 的两个色、TopStar.tsx 的材质和点光
+    spiral: '#f2c879',
+    starDust: ['#fff4e0', '#f2c879'],
+    topStar: { color: '#FFD700', emissive: '#FFAA00', light: '#FFD700' },
+  },
+};
+
+export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC };
+
+/** 树数据里的 style（可能 undefined / 非法）→ 风格定义；一律回退 classic。返回注册表里的同一个对象，useMemo 依赖它不会误触发 */
+export function resolveTreeStyle(id: TreeStyle | undefined): TreeStyleDefinition {
+  return isTreeStyle(id) ? TREE_STYLE_DEFS[id] : CLASSIC;
+}

@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { CLASSIC, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
+import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+const BOW_ROLL = (25 * Math.PI) / 180, BOW_YAW = (20 * Math.PI) / 180;
+const SNOWFLAKE_ROLL = (15 * Math.PI) / 180, SNOWFLAKE_YAW = (55 * Math.PI) / 180;
+
+describe('注册表完整性', () => {
+  it('每个风格的 id 和 key 一致、name 非空、显示名表覆盖全部 key', () => {
+    for (const id of TREE_STYLES) {
+      expect(TREE_STYLE_DEFS[id].id).toBe(id);
+      expect(TREE_STYLE_DEFS[id].name.length).toBeGreaterThan(0);
+      expect(TREE_STYLE_NAMES[id].length).toBeGreaterThan(0);
+    }
+    expect(Object.keys(TREE_STYLE_NAMES).sort()).toEqual([...TREE_STYLES].sort());
+  });
+  it('palette 六色、balls / gifts / lighting / glow 的 hex 都是 #rrggbb', () => {
+    const L = CLASSIC.lighting;
+    const hexes: string[] = [
+      ...Object.values(CLASSIC.particles.palette),
+      ...CLASSIC.ornaments.balls.map(([, hex]) => hex),
+      ...CLASSIC.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
+      L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
+      CLASSIC.glow.spiral, ...CLASSIC.glow.starDust, CLASSIC.glow.topStar.color, CLASSIC.glow.topStar.emissive, CLASSIC.glow.topStar.light,
+    ];
+    for (const h of hexes) expect(h).toMatch(HEX);
+    for (const [f] of CLASSIC.ornaments.balls) expect(['metal', 'matte']).toContain(f);
+  });
+  it('balls 各项 count 之和 = ballCount', () => {
+    expect(CLASSIC.ornaments.balls.reduce((s, [, , n]) => s + n, 0)).toBe(CLASSIC.ornaments.ballCount);
+  });
+  it('hangers 每项的 model 都在 ORNAMENT_MODELS 里、count > 0', () => {
+    for (const h of CLASSIC.ornaments.hangers) {
+      expect(h.model in ORNAMENT_MODELS).toBe(true);
+      expect(h.count).toBeGreaterThan(0);
+    }
+  });
+  it('GIFT_MODELS 三个都在 ORNAMENT_MODELS 里', () => {
+    for (const m of GIFT_MODELS) expect(m in ORNAMENT_MODELS).toBe(true);
+  });
+});
+
+describe('CLASSIC 的值 = 改前代码里的常量', () => {
+  it('粒子：palette 六色、sparkle 0.1→0.4 gold 70%、green 75%、亮度 0.6–1.4 树干 0.7', () => {
+    expect(CLASSIC.particles.palette).toEqual({ deepGreen: '#0f5c46', green: '#1e8a6a', gold: '#f2c879', warmWhite: '#fff4e0', trunk: '#4a3520', fillGreen: '#0b3d2e' });
+    expect(CLASSIC.particles.sparkle).toEqual({ from: 0.1, to: 0.4, goldShare: 0.7 });
+    expect(CLASSIC.particles.greenShare).toBe(0.75);
+    expect(CLASSIC.particles.brightness).toEqual({ min: 0.6, max: 1.4, trunk: 0.7 });
+  });
+  it('装饰球：48 个，金 20 / 银 7 / 红 13 / 暖白 8', () => {
+    expect(CLASSIC.ornaments.ballCount).toBe(48);
+    expect(CLASSIC.ornaments.balls).toEqual([['metal', '#FFD700', 20], ['metal', '#D4D7DE', 7], ['matte', '#B8202A', 13], ['matte', '#FFF4E0', 8]]);
+  });
+  it('礼物：方盒 4 / 高盒 3 / 扁盒 3 个变体，hex 和改前 GIFT_VARIANTS 一致', () => {
+    expect(CLASSIC.ornaments.gifts.map((vs) => vs.map((p) => p.hex))).toEqual([[null, '#1E7A4A', '#D4AF37', '#F2E6CC'], [null, '#1E7A4A', '#F2E6CC'], [null, '#1E7A4A', '#F2E6CC']]);
+    expect(CLASSIC.ornaments.gifts.map((vs) => vs.map((p) => p.key))).toEqual([['red', 'green', 'gold', 'ivory'], ['gold', 'green', 'ivory'], ['red', 'green', 'ivory']]);
+  });
+  it('挂件：蝴蝶结 10 / 雪花 12 / 雪人 6，尺寸、tilt、角度和改前常量一致', () => {
+    const [bow, snowflake, snowman] = CLASSIC.ornaments.hangers;
+    expect(bow).toEqual({ model: 'bow_cranberry_satin', count: 10, size: [0.75, 1.0], tilt: 0.2, rollRange: BOW_ROLL, yawJitter: BOW_YAW });
+    expect(snowflake).toEqual({ model: 'snowflake_champagne', count: 12, size: [0.6, 1.3], tilt: 0.35, rollRange: SNOWFLAKE_ROLL, yawJitter: SNOWFLAKE_YAW });
+    expect(snowman).toEqual({ model: 'snowman_vintage', count: 6, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 });
+  });
+  it('灯光：背景 #010101、地板 #050505、三盏灯、五块 Lightformer 和改前 Scene 一致', () => {
+    expect(CLASSIC.lighting.background).toBe('#010101');
+    expect(CLASSIC.lighting.floor).toBe('#050505');
+    expect(CLASSIC.lighting.ambient).toEqual({ intensity: 0.4, color: '#ffeebb' });
+    expect(CLASSIC.lighting.spot).toEqual({ position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#ffddaa' });
+    expect(CLASSIC.lighting.point).toEqual({ position: [-10, 10, -10], intensity: 400, color: '#ffcc88' });
+    expect(CLASSIC.lighting.lightformers).toEqual([
+      { form: 'circle', intensity: 3, color: '#ffddaa', position: [0, 12, 0], scale: 20 },
+      { form: 'rect', intensity: 2, color: '#ffcc88', position: [0, 12, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffaa55', position: [7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffcc88', position: [-7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#ffeebb', position: [0, 12, 7], scale: [8, 3, 1] },
+    ]);
+  });
+  it('自发光：光带 #f2c879、星尘暖白→淡金、树顶星金 / 橙 / 金', () => {
+    expect(CLASSIC.glow).toEqual({ spiral: '#f2c879', starDust: ['#fff4e0', '#f2c879'], topStar: { color: '#FFD700', emissive: '#FFAA00', light: '#FFD700' } });
+  });
+});
+
+describe('isTreeStyle / resolveTreeStyle', () => {
+  it('只认注册表里的字符串', () => {
+    expect(isTreeStyle('classic')).toBe(true);
+    expect(isTreeStyle('nope')).toBe(false);
+    expect(isTreeStyle(undefined)).toBe(false);
+    expect(isTreeStyle(1)).toBe(false);
+  });
+  it('undefined 和非法值都回退 classic；同一 id 每次返回同一个对象', () => {
+    expect(resolveTreeStyle('classic')).toBe(CLASSIC);
+    expect(resolveTreeStyle(undefined)).toBe(CLASSIC);
+    expect(resolveTreeStyle('nope' as 'classic')).toBe(CLASSIC);
+    expect(resolveTreeStyle('classic')).toBe(resolveTreeStyle('classic'));
+  });
+});
