@@ -15,7 +15,8 @@ import {
   type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
-import { CLASSIC } from '../utils/treeStyles';
+import { CLASSIC, type OrnamentStyle } from '../utils/treeStyles';
+import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -24,6 +25,8 @@ interface OrnamentsProps {
   /** 要避开的相框位（树局部坐标），装饰球不往相框前面挤 */
   avoid?: ReadonlyArray<readonly [number, number, number]>;
   modelDirectory: string;
+  /** 装饰的数量 / 配色 / 挂件表，默认 classic。要传注册表里的稳定引用（resolveTreeStyle 的返回值），每次渲染新建的对象会让布局每帧重算 */
+  ornaments?: OrnamentStyle;
 }
 
 // avoid 的默认值必须是模块级常量：写 `avoid = []` 每次渲染都是新数组，下面 useMemo 的依赖失效，首页布局会每帧变
@@ -89,7 +92,7 @@ function useModelParts(url: string, prepare?: (parts: ModelPart[]) => void): Mod
   return parts;
 }
 
-// 雪人模型高 1.95、原点在脚底。归一化到高 0.95、原点在身体中心，和 SNOWMAN_SIZE 的语义保持一致（整体高 ≈ 0.95 × size）
+// 雪人模型高 1.95、原点在脚底。归一化到高 0.95、原点在身体中心，和风格表里雪人 size 的语义保持一致（整体高 ≈ 0.95 × size）
 const SNOWMAN_MODEL_HEIGHT = 1.95;
 const SNOWMAN_TARGET_HEIGHT = 0.95;
 const SNOWMAN_BODY_CENTER_Y = 0.43; // 身体球心离脚底的高度（模型坐标）
@@ -122,54 +125,65 @@ const recolorGiftPaper = (material: THREE.Material, color: string): THREE.Materi
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const GIFT_SCATTER: ScatterOptions = { up: GIFT_SCATTER_UP, drift: 0 };
 
-// 树底的 28 个礼物盒（三种 GLB 模型 × 包装纸颜色变体）、枝上的 48 个装饰球、10 个蝴蝶结（GLB）、12 片雪花（GLB）、6 个小雪人（GLB）。
-// 每个 GLB primitive 一个 instancedMesh。挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
+// 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
+// hangers 表里每一类挂件一个模型。每个 GLB primitive 一个 instancedMesh，挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
-export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory }) => {
+export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments }) => {
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
-  // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组
-  const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>(CLASSIC.ornaments.gifts.map((vs) => vs.map(() => [])));
-  const bowRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
-  const snowflakeRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
-  const snowmanRefs = useRef<(THREE.InstancedMesh | null)[]>([]);
+  // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组、挂件按表的索引分一组。
+  // 表的形状会随风格变、useRef 的初始值只在首帧有效，所以都从空数组起、在 ref 回调里按需建
+  const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>([]);
+  const hangerRefs = useRef<(THREE.InstancedMesh | null)[][]>([]);
 
-  // hook 不能放在 map 里，三种礼物各调一次
+  // hook 不能放在 map 里，六个模型各调一次
   const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift);
   const giftParts1 = useModelParts(`${modelDirectory}/gift_champagne_tall.glb`, brightenGift);
   const giftParts2 = useModelParts(`${modelDirectory}/gift_ruby_wide.glb`, brightenGift);
   const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`);
   const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`);
   const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman);
+  // 六个 hook 的结果收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
+  const modelParts = useMemo<Record<OrnamentModel, ModelPart[] | null>>(
+    () => ({
+      gift_burgundy_stars: giftParts0,
+      gift_champagne_tall: giftParts1,
+      gift_ruby_wide: giftParts2,
+      bow_cranberry_satin: bowParts,
+      snowflake_champagne: snowflakeParts,
+      snowman_vintage: snowmanParts,
+    }),
+    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts],
+  );
 
-  const gifts = useMemo(() => generateGifts(random), [random]);
+  const gifts = useMemo(() => generateGifts(random, ornaments.gifts), [random, ornaments]);
   // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
   const giftsByKey = useMemo(
-    () => CLASSIC.ornaments.gifts.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
-    [gifts],
+    () => ornaments.gifts.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
+    [gifts, ornaments],
   );
   // 每种模型每个变体一组 parts：原色直接用加载的，其他变体只换包装纸材质，几何共享
   const giftVariantParts = useMemo(
     () =>
-      CLASSIC.ornaments.gifts.map((variants, m) => {
-        const base = [giftParts0, giftParts1, giftParts2][m];
+      ornaments.gifts.map((variants, m) => {
+        const base = modelParts[GIFT_MODELS[m]];
         return variants.map((paper) =>
           base?.map((p) => (paper.hex === null ? p : { geometry: p.geometry, material: recolorGiftPaper(p.material, paper.hex) })) ?? null,
         );
       }),
-    [giftParts0, giftParts1, giftParts2],
+    [ornaments, modelParts],
   );
   // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
   const { metalBalls, matteBalls, hangerGroups } = useMemo(() => {
-    const hangerGroups = generateTreeHangers(random);
+    const hangerGroups = generateTreeHangers(random, ornaments.hangers);
     const occupied = hangerGroups.flat().map((h) => h.position);
-    const all = generateOrnamentBalls(random, [...occupied, ...avoid]);
+    const all = generateOrnamentBalls(random, [...occupied, ...avoid], ornaments.balls, ornaments.ballCount);
     return {
       hangerGroups,
       metalBalls: all.filter((b) => b.finish === 'metal'),
       matteBalls: all.filter((b) => b.finish === 'matte'),
     };
-  }, [random, avoid]);
+  }, [random, avoid, ornaments]);
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
@@ -221,8 +235,9 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         write(meshes, index, gift.position, yOffset, GIFT_SCATTER);
       });
     };
-    giftRefs.current.forEach((byVariant, m) => {
-      byVariant.forEach((meshes, v) => writeGifts(meshes, giftsByKey[m][v]));
+    // 按当前风格的表驱动（不按 ref 数组驱动）：切换风格后 ref 数组里可能残留旧形状的空槽
+    giftsByKey.forEach((byVariant, m) => {
+      byVariant.forEach((list, v) => writeGifts(giftRefs.current[m]?.[v] ?? [], list));
     });
     // 装饰球：无自身旋转
     const writeBalls = (mesh: THREE.InstancedMesh | null, list: OrnamentBall[]) => {
@@ -242,10 +257,8 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         write(meshes, i, h.position);
       });
     };
-    writeHangers(bowRefs.current, hangerGroups[0] ?? []);
-    writeHangers(snowflakeRefs.current, hangerGroups[1] ?? []);
-    writeHangers(snowmanRefs.current, hangerGroups[2] ?? []);
-    const modelMeshes = [...giftRefs.current.flat(2), ...bowRefs.current, ...snowflakeRefs.current, ...snowmanRefs.current];
+    hangerGroups.forEach((list, i) => writeHangers(hangerRefs.current[i] ?? [], list));
+    const modelMeshes = [...giftRefs.current.flat(2), ...hangerRefs.current.flat()];
     for (const mesh of [metalBallRef.current, matteBallRef.current, ...modelMeshes]) {
       if (mesh) mesh.instanceMatrix.needsUpdate = true;
     }
@@ -253,14 +266,16 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
 
   return (
     <group>
-      {/* 礼物盒：三种 GLB 模型 × 颜色变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
-      {CLASSIC.ornaments.gifts.map((variants, m) =>
+      {/* 礼物盒：GIFT_MODELS 三种模型 × gifts 表的包装纸变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
+      {ornaments.gifts.map((variants, m) =>
         variants.map((_, v) =>
           giftVariantParts[m]?.[v]?.map((part, i) => (
             <instancedMesh
               key={`gift-${m}-${v}-${i}`}
               ref={(mesh) => {
-                giftRefs.current[m][v][i] = mesh;
+                const byVariant = (giftRefs.current[m] ??= []);
+                const parts = (byVariant[v] ??= []);
+                parts[i] = mesh;
               }}
               args={[undefined, undefined, giftsByKey[m][v].length]}
               geometry={part.geometry}
@@ -279,42 +294,20 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         <sphereGeometry args={[1, 16, 16]} />
         <meshStandardMaterial color="#ffffff" roughness={0.5} metalness={0.05} />
       </instancedMesh>
-      {/* 蝴蝶结挂件：GLB 模型的每个 primitive 一个 instancedMesh，共用矩阵 */}
-      {bowParts?.map((part, i) => (
-        <instancedMesh
-          key={`bow-${i}`}
-          ref={(mesh) => {
-            bowRefs.current[i] = mesh;
-          }}
-          args={[undefined, undefined, hangerGroups[0]?.length ?? 0]}
-          geometry={part.geometry}
-          material={part.material}
-        />
-      ))}
-      {/* 雪花挂件：同上 */}
-      {snowflakeParts?.map((part, i) => (
-        <instancedMesh
-          key={`snowflake-${i}`}
-          ref={(mesh) => {
-            snowflakeRefs.current[i] = mesh;
-          }}
-          args={[undefined, undefined, hangerGroups[1]?.length ?? 0]}
-          geometry={part.geometry}
-          material={part.material}
-        />
-      ))}
-      {/* 小雪人：GLB 模型，加载后归一化到 0.95 高 */}
-      {snowmanParts?.map((part, i) => (
-        <instancedMesh
-          key={`snowman-${i}`}
-          ref={(mesh) => {
-            snowmanRefs.current[i] = mesh;
-          }}
-          args={[undefined, undefined, hangerGroups[2]?.length ?? 0]}
-          geometry={part.geometry}
-          material={part.material}
-        />
-      ))}
+      {/* 枝上挂件：hangers 表里每一类一个模型（雪人加载后归一化到 0.95 高），GLB 的每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
+      {ornaments.hangers.map((h, i) =>
+        modelParts[h.model]?.map((part, j) => (
+          <instancedMesh
+            key={`hanger-${i}-${j}`}
+            ref={(mesh) => {
+              (hangerRefs.current[i] ??= [])[j] = mesh;
+            }}
+            args={[undefined, undefined, hangerGroups[i]?.length ?? 0]}
+            geometry={part.geometry}
+            material={part.material}
+          />
+        )),
+      )}
     </group>
   );
 };
