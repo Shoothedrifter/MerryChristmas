@@ -9,7 +9,7 @@ import {
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, type BallSpec, type HangerStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, type BallSpec, type HangerStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -458,6 +458,16 @@ describe('generateTreeHangers 按 hangers 表', () => {
       expect(lifted[i].size).toBe(flat[i].size);
     }
   });
+  // 抬高后的位置才是挂件的真实位置：避让距离要把最大抬升量算进去，否则抬完会贴到邻居身上（Blue Ocean 的花就是这样穿到 1.08）
+  it('lift > 0 时抬后的位置也和已放的挂件保持 ≥ 1.1', () => {
+    const flower: HangerStyle = { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.2, rollRange: 180 * DEG, yawJitter: 45 * DEG, leanRange: 25 * DEG, lift: 0.15 };
+    const table: readonly HangerStyle[] = [flower, { ...flower, model: 'ocean_champagne', count: 8 }, GOLDEN_GATSBY.ornaments.hangers[0]];
+    for (const seed of SEEDS) {
+      const list = generateTreeHangers(createSeededRandom(seed), table).flat();
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+        expect(dist(list[i].position, list[j].position), `种子 ${seed}`).toBeGreaterThanOrEqual(1.1 - 1e-9);
+    }
+  });
 });
 
 describe('generateOrnamentBalls 按配额表', () => {
@@ -494,6 +504,16 @@ describe('generateGifts 按 gifts 表', () => {
   it('换 key 排列不同的表：至少有一个 seed 的叠放盒 variant 不同（gifts 参数真的参与布局）', () => {
     const differs = SEEDS.some((seed) => JSON.stringify(generateGifts(createSeededRandom(seed), swapped)) !== JSON.stringify(generateGifts(createSeededRandom(seed))));
     expect(differs).toBe(true);
+  });
+});
+
+describe.each(TREE_STYLES)('%s 的挂件不穿插', (id) => {
+  it('任意两个挂件中心距 ≥ 1.1，20 组种子', () => {
+    for (const seed of SEEDS) {
+      const list = generateTreeHangers(createSeededRandom(seed), TREE_STYLE_DEFS[id].ornaments.hangers).flat();
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++)
+        expect(dist(list[i].position, list[j].position)).toBeGreaterThanOrEqual(1.1 - 1e-9);
+    }
   });
 });
 

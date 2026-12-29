@@ -202,10 +202,12 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
     ],
     // 和 classic 一致：参考图就是金 / 酒红 / 墨绿礼物盒
     gifts: CLASSIC.ornaments.gifts,
-    // 闪粉金星替代雪花的位置（最多）、金松果、酒红蝴蝶结（图里有红：圣诞老人的帽子和红蝴蝶结）
+    // 闪粉金星替代雪花的位置（最多）、螺旋鳞松果、玫瑰铜贝纹吊坠、酒红蝴蝶结（图里有红：圣诞老人的帽子和红蝴蝶结）
     hangers: [
       { model: 'star_glitter_gold', count: 14, size: [0.7, 1.2], tilt: 0.3, rollRange: (15 * Math.PI) / 180, yawJitter: (50 * Math.PI) / 180 },
-      { model: 'pinecone_gold', count: 8, size: [0.6, 0.9], tilt: 0.1, rollRange: (20 * Math.PI) / 180, yawJitter: (25 * Math.PI) / 180 },
+      // 松果 / 吊坠是立体物：tilt 0 = 正面朝外、尖端朝下；左右歪靠 rollRange、前后倾靠 leanRange（原型 README：倾斜 10–35°、少量斜向伸出枝叶）
+      { model: 'gatsby_pine', count: 8, size: [0.5, 0.7], tilt: 0, rollRange: (15 * Math.PI) / 180, yawJitter: (25 * Math.PI) / 180, leanRange: (35 * Math.PI) / 180 },
+      { model: 'gatsby_shell', count: 6, size: [0.55, 0.8], tilt: 0, rollRange: 0, yawJitter: (20 * Math.PI) / 180, leanRange: (20 * Math.PI) / 180 },
       { model: 'bow_cranberry_satin', count: 6, size: [0.75, 1.0], tilt: 0.2, rollRange: (25 * Math.PI) / 180, yawJitter: (20 * Math.PI) / 180 },
     ],
   },
@@ -234,7 +236,7 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
   },
 };
 
-// Blue Ocean（参考 docs/differentTreeStyles/blue_ocean.jpg）：雪白 / 雪影蓝灰的树身、蓝银大球、冷白 / 淡蓝的光、银蝶和金叶。
+// Blue Ocean（参考 docs/differentTreeStyles/blue_ocean.jpg）：雪白 / 雪影蓝灰的树身、蓝银大球、冷白 / 淡蓝的光、白花和金花。
 // 数值是 spec §7.7 第一版，浏览器里对着参考图调；调了就同步改 treeStyles.test.ts 的字面值
 export const BLUE_OCEAN: TreeStyleDefinition = {
   id: 'blue_ocean',
@@ -271,11 +273,12 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
       [{ key: 'gold', hex: '#C8D0DC' }, { key: 'green', hex: '#0F2D6B' }, { key: 'ivory', hex: '#E8F0FF' }],
       [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }],
     ],
-    // 银蝶替代红蝴蝶结、雪花 / 雪人比 classic 少一点、加金叶；顺序 = 摆放顺序
+    // 白花替代红蝴蝶结、雪花 / 雪人比 classic 少一点、金花替代金叶；顺序 = 摆放顺序
     hangers: [
-      { model: 'butterfly_silver', count: 10, size: [0.7, 1.1], tilt: 0.25, rollRange: (20 * Math.PI) / 180, yawJitter: (45 * Math.PI) / 180 },
+      // 花瓣绕 Z 均匀分布，roll 给满让每朵朝向不同；tilt + leanRange 让花面朝外略仰（原型 README：倾斜 15–30°）、lift 让花心略高于枝梢
+      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.2, rollRange: Math.PI, yawJitter: (45 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
       { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: (15 * Math.PI) / 180, yawJitter: (55 * Math.PI) / 180 },
-      { model: 'leaf_gold', count: 8, size: [0.6, 0.9], tilt: 0.3, rollRange: (30 * Math.PI) / 180, yawJitter: (50 * Math.PI) / 180 },
+      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.25, rollRange: Math.PI, yawJitter: (50 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
       { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
     ],
   },

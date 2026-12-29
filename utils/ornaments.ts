@@ -272,8 +272,11 @@ const HANGER_MIN_DISTANCE = 1.1;
 const generateHangers = (spec: HangerStyle, occupied: [number, number, number][], random: () => number): TreeHanger[] => {
   const { count, size, tilt, rollRange, yawJitter, leanRange = 0, lift = 0 } = spec;
   const hangers: TreeHanger[] = [];
+  // 抬高后的位置才是挂件的真实位置：采样点要离占用表 ≥ 最小距离 + 最大抬升量，抬完才不会贴到邻居身上。
+  // lift = 0 时加的就是 0，classic 的采样距离和随机数消耗都和原来一字不差
+  const clearance = HANGER_MIN_DISTANCE + lift * size[1];
   for (let i = 0; i < count; i++) {
-    const spot = sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, HANGER_MIN_DISTANCE, random);
+    const spot = sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, clearance, random);
     const yaw = (random() - 0.5) * 2 * yawJitter;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);

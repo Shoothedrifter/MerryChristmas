@@ -61,6 +61,12 @@ describe('注册表完整性', () => {
         expect(h.count).toBeGreaterThan(0);
       }
     });
+    it('hangers 每项的 leanRange / lift 若有则 ≥ 0', () => {
+      for (const h of s.ornaments.hangers) {
+        if (h.leanRange !== undefined) expect(h.leanRange).toBeGreaterThanOrEqual(0);
+        if (h.lift !== undefined) expect(h.lift).toBeGreaterThanOrEqual(0);
+      }
+    });
   });
   it('GIFT_MODELS 三个都在 ORNAMENT_MODELS 里', () => {
     for (const m of GIFT_MODELS) expect(m in ORNAMENT_MODELS).toBe(true);
@@ -128,10 +134,11 @@ describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
     ]);
   });
   it('礼物和 classic 一致', () => expect(s.ornaments.gifts).toEqual(CLASSIC.ornaments.gifts));
-  it('挂件：闪粉金星 14 / 金松果 8 / 酒红蝴蝶结 6', () => {
+  it('挂件：闪粉金星 14 / 松果 8 / 贝纹吊坠 6 / 酒红蝴蝶结 6', () => {
     expect(s.ornaments.hangers).toEqual([
       { model: 'star_glitter_gold', count: 14, size: [0.7, 1.2], tilt: 0.3, rollRange: 15 * DEG, yawJitter: 50 * DEG },
-      { model: 'pinecone_gold', count: 8, size: [0.6, 0.9], tilt: 0.1, rollRange: 20 * DEG, yawJitter: 25 * DEG },
+      { model: 'gatsby_pine', count: 8, size: [0.5, 0.7], tilt: 0, rollRange: 15 * DEG, yawJitter: 25 * DEG, leanRange: 35 * DEG },
+      { model: 'gatsby_shell', count: 6, size: [0.55, 0.8], tilt: 0, rollRange: 0, yawJitter: 20 * DEG, leanRange: 20 * DEG },
       { model: 'bow_cranberry_satin', count: 6, size: [0.75, 1.0], tilt: 0.2, rollRange: 25 * DEG, yawJitter: 20 * DEG },
     ]);
   });
@@ -188,11 +195,11 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
       [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }],
     ]);
   });
-  it('挂件：银蝶 10 / 香槟雪花 10 / 金叶 8 / 雪人 4', () => {
+  it('挂件：白花 10 / 香槟雪花 10 / 金花 8 / 雪人 4', () => {
     expect(s.ornaments.hangers).toEqual([
-      { model: 'butterfly_silver', count: 10, size: [0.7, 1.1], tilt: 0.25, rollRange: 20 * DEG, yawJitter: 45 * DEG },
+      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.2, rollRange: 180 * DEG, yawJitter: 45 * DEG, leanRange: 25 * DEG, lift: 0.15 },
       { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: 15 * DEG, yawJitter: 55 * DEG },
-      { model: 'leaf_gold', count: 8, size: [0.6, 0.9], tilt: 0.3, rollRange: 30 * DEG, yawJitter: 50 * DEG },
+      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.25, rollRange: 180 * DEG, yawJitter: 50 * DEG, leanRange: 25 * DEG, lift: 0.15 },
       { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
     ]);
   });
