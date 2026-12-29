@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CLASSIC, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
 import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
+import { PROCEDURAL_MODELS } from './proceduralModels';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
 const BOW_ROLL = (25 * Math.PI) / 180, BOW_YAW = (20 * Math.PI) / 180;
@@ -53,9 +54,9 @@ describe('注册表完整性', () => {
       expect(r0).toBeLessThan(r1);
       for (const b of s.ornaments.balls) if (b.size) expect(b.size[0]).toBeLessThan(b.size[1]);
     });
-    it('hangers 每项的 model 都在 ORNAMENT_MODELS 里、count > 0', () => {
+    it('hangers 每项的 model 都在 GLB 表或程序化表里、count > 0', () => {
       for (const h of s.ornaments.hangers) {
-        expect(h.model in ORNAMENT_MODELS).toBe(true);
+        expect(h.model in ORNAMENT_MODELS || h.model in PROCEDURAL_MODELS).toBe(true);
         expect(h.count).toBeGreaterThan(0);
       }
     });

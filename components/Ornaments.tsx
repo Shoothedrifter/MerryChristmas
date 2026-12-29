@@ -18,6 +18,7 @@ import {
 } from '../utils/ornaments';
 import { CLASSIC, type BallFinish, type OrnamentStyle } from '../utils/treeStyles';
 import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
+import { PROCEDURAL_MODELS, type ModelPart } from '../utils/proceduralModels';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -34,12 +35,8 @@ interface OrnamentsProps {
 const NO_AVOID: ReadonlyArray<readonly [number, number, number]> = [];
 
 // ─── GLB 模型 ───
-// 一个 GLB 拆成若干 primitive，每个 primitive 一组 { geometry, material }：geometry 已把节点变换烘焙进去
-//（模型内部节点带 scale / rotation），之后每个 primitive 一个 instancedMesh，共用同一组实例矩阵，材质用模型自带的
-interface ModelPart {
-  geometry: THREE.BufferGeometry;
-  material: THREE.Material;
-}
+// 一个 GLB 拆成若干 primitive，每个 primitive 一组 { geometry, material }（ModelPart，程序化模型也用它）：
+// geometry 已把节点变换烘焙进去（模型内部节点带 scale / rotation），之后每个 primitive 一个 instancedMesh，共用同一组实例矩阵，材质用模型自带的
 
 const gltfLoader = new GLTFLoader();
 const modelCache = new Map<string, Promise<ModelPart[]>>();
@@ -158,7 +155,12 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`);
   const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`);
   const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman);
-  // 六个 hook 的结果收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
+  // 程序化模型当场构建、模块级缓存，不经过 useModelParts；依赖空数组只算一次
+  const proceduralParts = useMemo(
+    () => Object.fromEntries(Object.entries(PROCEDURAL_MODELS).map(([k, build]) => [k, build()])) as Record<keyof typeof PROCEDURAL_MODELS, ModelPart[]>,
+    [],
+  );
+  // 六个 GLB hook 的结果 + 程序化表收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
   const modelParts = useMemo<Record<OrnamentModel, ModelPart[] | null>>(
     () => ({
       gift_burgundy_stars: giftParts0,
@@ -167,8 +169,9 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       bow_cranberry_satin: bowParts,
       snowflake_champagne: snowflakeParts,
       snowman_vintage: snowmanParts,
+      ...proceduralParts,
     }),
-    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts],
+    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, proceduralParts],
   );
 
   const gifts = useMemo(() => generateGifts(random, ornaments.gifts), [random, ornaments]);
