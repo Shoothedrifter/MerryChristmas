@@ -11,8 +11,9 @@ export interface ModelPart {
 
 // ─── 归一化和材质 ───
 
-// 把几何的最大边缩到 1、包围盒中心挪到原点：风格表里 hangers.size 的语义是"整体 ≈ size"，所有模型要先归一化
-function normalize(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+// 把几何的最大边缩到 1、包围盒中心挪到原点：风格表里 hangers.size 的语义是"整体 ≈ size"，所有模型要先归一化。
+// Ornaments.tsx 加载的 GLB 也用它（四个冬季模型最长边 2，归一化后 size 的语义和这里一致）
+export function normalize(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   geometry.computeBoundingBox();
   const bb = geometry.boundingBox!;
   const size = new THREE.Vector3();

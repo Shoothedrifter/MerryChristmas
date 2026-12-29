@@ -18,7 +18,7 @@ import {
 } from '../utils/ornaments';
 import { CLASSIC, type BallFinish, type OrnamentStyle } from '../utils/treeStyles';
 import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
-import { PROCEDURAL_MODELS, type ModelPart } from '../utils/proceduralModels';
+import { PROCEDURAL_MODELS, normalize, type ModelPart } from '../utils/proceduralModels';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -99,6 +99,11 @@ const normalizeSnowman = (parts: ModelPart[]) => {
   for (const p of parts) p.geometry.scale(k, k, k).translate(0, -SNOWMAN_BODY_CENTER_Y * k, 0);
 };
 
+// 四个冬季模型（松果 / 贝纹吊坠 / 两种花）最长边 2、包围盒居中：归一化到最长边 1，风格表里 size 的语义（整体 ≈ size）才和程序化模型一致
+const normalizeToUnit = (parts: ModelPart[]) => {
+  for (const p of parts) normalize(p.geometry);
+};
+
 // 树底外圈的礼物离聚光灯远，模型自带颜色在那儿几乎成黑剪影。给每个材质加一点和底色同色的自发光，
 // 不碰灯光、整圈统一提亮（之前程序化的盒子是靠把颜色调亮一档来压这个问题的）
 const GIFT_EMISSIVE = 0.2;
@@ -148,19 +153,23 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>([]);
   const hangerRefs = useRef<(THREE.InstancedMesh | null)[][]>([]);
 
-  // hook 不能放在 map 里，六个模型各调一次
+  // hook 不能放在 map 里，十个模型各调一次
   const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift);
   const giftParts1 = useModelParts(`${modelDirectory}/gift_champagne_tall.glb`, brightenGift);
   const giftParts2 = useModelParts(`${modelDirectory}/gift_ruby_wide.glb`, brightenGift);
   const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`);
   const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`);
   const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman);
+  const gatsbyPineParts = useModelParts(`${modelDirectory}/gatsby_pine.glb`, normalizeToUnit);
+  const gatsbyShellParts = useModelParts(`${modelDirectory}/gatsby_shell.glb`, normalizeToUnit);
+  const oceanFrostParts = useModelParts(`${modelDirectory}/ocean_frost.glb`, normalizeToUnit);
+  const oceanChampagneParts = useModelParts(`${modelDirectory}/ocean_champagne.glb`, normalizeToUnit);
   // 程序化模型当场构建、模块级缓存，不经过 useModelParts；依赖空数组只算一次
   const proceduralParts = useMemo(
     () => Object.fromEntries(Object.entries(PROCEDURAL_MODELS).map(([k, build]) => [k, build()])) as Record<keyof typeof PROCEDURAL_MODELS, ModelPart[]>,
     [],
   );
-  // 六个 GLB hook 的结果 + 程序化表收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
+  // 十个 GLB hook 的结果 + 程序化表收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
   const modelParts = useMemo<Record<OrnamentModel, ModelPart[] | null>>(
     () => ({
       gift_burgundy_stars: giftParts0,
@@ -169,9 +178,13 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       bow_cranberry_satin: bowParts,
       snowflake_champagne: snowflakeParts,
       snowman_vintage: snowmanParts,
+      gatsby_pine: gatsbyPineParts,
+      gatsby_shell: gatsbyShellParts,
+      ocean_frost: oceanFrostParts,
+      ocean_champagne: oceanChampagneParts,
       ...proceduralParts,
     }),
-    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, proceduralParts],
+    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, gatsbyPineParts, gatsbyShellParts, oceanFrostParts, oceanChampagneParts, proceduralParts],
   );
 
   const gifts = useMemo(() => generateGifts(random, ornaments.gifts), [random, ornaments]);

@@ -12,6 +12,10 @@ export const ORNAMENT_MODELS = {
   bow_cranberry_satin: 'bow_cranberry_satin.glb',
   snowflake_champagne: 'snowflake_champagne.glb',
   snowman_vintage: 'snowman_vintage.glb',
+  gatsby_pine: 'gatsby_pine.glb',
+  gatsby_shell: 'gatsby_shell.glb',
+  ocean_frost: 'ocean_frost.glb',
+  ocean_champagne: 'ocean_champagne.glb',
 } as const;
 export type OrnamentModel = keyof typeof ORNAMENT_MODELS | ProceduralModel;
 
