@@ -3,13 +3,13 @@ import { Quaternion, Vector3 } from 'three';
 import { createSeededRandom } from './seededRandom';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
 import {
-  BALL_RADIUS_MAX, BALL_RADIUS_MIN, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
+  GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
   GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET,
-  TREE_BASE_Y, generateGifts, generateOrnamentBalls, generateTreeHangers,
+  TREE_BASE_Y, ballClearance, generateGifts, generateOrnamentBalls, generateTreeHangers,
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { CLASSIC, type HangerStyle } from './treeStyles';
+import { CLASSIC, type BallSpec, type HangerStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -190,7 +190,7 @@ describe('generateOrnamentBalls', () => {
   it('48 个，半径 0.16–0.28', () => {
     expect(balls).toHaveLength(CLASSIC.ornaments.ballCount);
     expect(CLASSIC.ornaments.ballCount).toBe(48);
-    for (const b of balls) { expect(b.radius).toBeGreaterThanOrEqual(BALL_RADIUS_MIN - 1e-9); expect(b.radius).toBeLessThanOrEqual(BALL_RADIUS_MAX + 1e-9); }
+    for (const b of balls) { expect(b.radius).toBeGreaterThanOrEqual(CLASSIC.ornaments.ballRadius[0] - 1e-9); expect(b.radius).toBeLessThanOrEqual(CLASSIC.ornaments.ballRadius[1] + 1e-9); }
   });
   it('配色固定：金 #FFD700 20 / 银 #D4D7DE 7 / 红 #B8202A 13 / 暖白 #FFF4E0 8，金银是金属、红白是哑光', () => {
     const count = (hex: string) => balls.filter((b) => b.hex === hex).length;
@@ -203,7 +203,7 @@ describe('generateOrnamentBalls', () => {
   it('挂在枝条外侧 75%–95%', () => { for (const b of balls) expectOnBranchEdge(b.position, 0.75, 0.95); });
   it('都在树包围盒内', () => {
     for (const b of balls) {
-      expect(r2(b.position)).toBeLessThanOrEqual(TREE_BOUNDS_RADIUS + BALL_RADIUS_MAX + 1e-9);
+      expect(r2(b.position)).toBeLessThanOrEqual(TREE_BOUNDS_RADIUS + CLASSIC.ornaments.ballRadius[1] + 1e-9);
       expect(b.position[1]).toBeGreaterThanOrEqual(-7);
       expect(b.position[1]).toBeLessThanOrEqual(7);
     }
@@ -216,6 +216,34 @@ describe('generateOrnamentBalls', () => {
       for (const b of generateOrnamentBalls(random, occupied)) {
         for (const p of occupied) expect(dist(b.position, p), `球 (${b.position}) 离挂件 (${p}) 太近`).toBeGreaterThanOrEqual(0.85 - 1e-9);
       }
+    }
+  });
+});
+
+describe('generateOrnamentBalls 的尺寸分级和避让距离', () => {
+  const sized: ReadonlyArray<BallSpec> = [
+    { finish: 'metal', hex: '#1E4FA3', count: 8, size: [0.3, 0.42] },
+    { finish: 'matte', hex: '#0F2D6B', count: 8 },
+  ];
+  it('带 size 的项半径在各自 size 内，不带 size 的在 ballRadius 内', () => {
+    const out = generateOrnamentBalls(createSeededRandom(7), [], sized, 16, [0.14, 0.24]);
+    const big = out.filter((b) => b.hex === '#1E4FA3');
+    const small = out.filter((b) => b.hex === '#0F2D6B');
+    expect(big).toHaveLength(8);
+    expect(small).toHaveLength(8);
+    for (const b of big) { expect(b.radius).toBeGreaterThanOrEqual(0.3 - 1e-9); expect(b.radius).toBeLessThanOrEqual(0.42 + 1e-9); }
+    for (const b of small) { expect(b.radius).toBeGreaterThanOrEqual(0.14 - 1e-9); expect(b.radius).toBeLessThanOrEqual(0.24 + 1e-9); }
+  });
+  it('ballClearance = 0.57 + 最大球半径：classic 0.85、带 0.42 大球 0.99', () => {
+    expect(ballClearance(CLASSIC.ornaments.balls, CLASSIC.ornaments.ballRadius)).toBeCloseTo(0.85, 10);
+    expect(ballClearance(sized, [0.14, 0.24])).toBeCloseTo(0.99, 10);
+  });
+  it('带大球的配额 + avoid → 每个球到 avoid 点 ≥ 0.57 + 最大球半径', () => {
+    for (const seed of SEEDS) {
+      const random = createSeededRandom(seed);
+      const occupied = generateTreeHangers(random).flat().map((h) => h.position);
+      const out = generateOrnamentBalls(random, occupied, sized, 16, [0.14, 0.24]);
+      for (const b of out) for (const p of occupied) expect(dist(b.position, p)).toBeGreaterThanOrEqual(0.99 - 1e-9);
     }
   });
 });
@@ -381,7 +409,7 @@ describe('generateTreeHangers 按 hangers 表', () => {
 
 describe('generateOrnamentBalls 按配额表', () => {
   it('配额 3 金属蓝 + 2 哑光绿、ballCount 5：5 个球、finish / hex 按表', () => {
-    const balls = generateOrnamentBalls(createSeededRandom(1), [], [['metal', '#0000ff', 3], ['matte', '#00ff00', 2]], 5);
+    const balls = generateOrnamentBalls(createSeededRandom(1), [], [{ finish: 'metal', hex: '#0000ff', count: 3 }, { finish: 'matte', hex: '#00ff00', count: 2 }], 5);
     expect(balls).toHaveLength(5);
     expect(balls.filter((b) => b.finish === 'metal' && b.hex === '#0000ff')).toHaveLength(3);
     expect(balls.filter((b) => b.finish === 'matte' && b.hex === '#00ff00')).toHaveLength(2);

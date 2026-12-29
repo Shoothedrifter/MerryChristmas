@@ -11,7 +11,7 @@ import {
   SWIRL_PER_UNIT_Y,
 } from './particleConstants';
 import { snoise } from './noise';
-import { CLASSIC, type BallFinish, type HangerStyle, type OrnamentStyle } from './treeStyles';
+import { CLASSIC, type BallFinish, type BallSpec, type HangerStyle, type OrnamentStyle } from './treeStyles';
 
 // 这两个类型的定义跟着风格注册表走（treeStyles.ts）；这里 re-export 是为了旧引用不用改
 export type { BallFinish, GiftPaper } from './treeStyles';
@@ -196,13 +196,11 @@ function sampleClearBranchSpot(
 }
 
 // ─── 装饰球 ───
-// 挂在枝条外侧 75%–95% 的位置；数量和配色来自风格的配额表（classic：48 个，金为主，银 / 红 / 暖白点缀；金属球高反光，哑光球柔和）
+// 挂在枝条外侧 75%–95% 的位置；数量、配色和尺寸来自风格的配额表（classic：48 个，金为主，银 / 红 / 暖白点缀；金属球高反光，哑光球柔和）
 export const BALL_ALONG_MIN = 0.75;
 export const BALL_ALONG_MAX = 0.95;
-export const BALL_RADIUS_MIN = 0.16;
-export const BALL_RADIUS_MAX = 0.28;
-// 球心到挂件中心的最小距离：挂件半宽 + 最大球半径
-const BALL_HANGER_CLEARANCE = 0.85;
+// 挂件的半宽；球心到挂件中心的最小距离 = 这个 + 该风格的最大球半径（见 ballClearance）
+export const HANGER_HALF_WIDTH = 0.57;
 
 export interface OrnamentBall {
   position: [number, number, number];
@@ -212,23 +210,34 @@ export interface OrnamentBall {
   hex: string;
 }
 
+// 球心到挂件中心的最小距离：挂件半宽 + 该风格里最大的球半径（各项 size[1] 的最大值，没填 size 的用 ballRadius[1]）。
+// 按最大球算而不是按每个球各自的半径算：clearance 一旦因球而异，sampleClearBranchSpot 的重采样次数就变，random 的消耗跟着变、布局会漂。
+// classic 算出来 0.57 + 0.28 = 0.85，和原来的常量一字不差
+export function ballClearance(balls: ReadonlyArray<BallSpec>, ballRadius: readonly [number, number]): number {
+  return HANGER_HALF_WIDTH + Math.max(...balls.map((b) => b.size?.[1] ?? ballRadius[1]));
+}
+
 // avoid 是要避开的挂件位置：球比挂件小，先放挂件再放球，否则球会正好挡在雪人 / 雪花前面
 export function generateOrnamentBalls(
   random: () => number = Math.random,
   avoid: ReadonlyArray<readonly [number, number, number]> = [],
-  balls: OrnamentStyle['balls'] = CLASSIC.ornaments.balls,
+  balls: ReadonlyArray<BallSpec> = CLASSIC.ornaments.balls,
   ballCount: number = CLASSIC.ornaments.ballCount,
+  ballRadius: readonly [number, number] = CLASSIC.ornaments.ballRadius,
 ): OrnamentBall[] {
   // 配额表固定比例，展开后打乱再按序分配，保证每次各色的数量一致
-  const palette = shuffle(balls.flatMap(([finish, hex, n]) => Array.from({ length: n }, () => [finish, hex] as const)), random);
+  const palette = shuffle(balls.flatMap((b) => Array.from({ length: b.count }, () => b)), random);
+  const clearance = ballClearance(balls, ballRadius);
   const out: OrnamentBall[] = [];
   for (let i = 0; i < ballCount; i++) {
-    const { position } = sampleClearBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, avoid, BALL_HANGER_CLEARANCE, random);
+    const spec = palette[i];
+    const { position } = sampleClearBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, avoid, clearance, random);
     out.push({
       position,
-      radius: lerp(BALL_RADIUS_MIN, BALL_RADIUS_MAX, random()),
-      finish: palette[i][0],
-      hex: palette[i][1],
+      // 每球仍然只消耗一次 random 取半径：随机序列和改前一致
+      radius: lerp(spec.size?.[0] ?? ballRadius[0], spec.size?.[1] ?? ballRadius[1], random()),
+      finish: spec.finish,
+      hex: spec.hex,
     });
   }
   return out;

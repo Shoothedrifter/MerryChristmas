@@ -177,7 +177,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const { metalBalls, matteBalls, hangerGroups } = useMemo(() => {
     const hangerGroups = generateTreeHangers(random, ornaments.hangers);
     const occupied = hangerGroups.flat().map((h) => h.position);
-    const all = generateOrnamentBalls(random, [...occupied, ...avoid], ornaments.balls, ornaments.ballCount);
+    const all = generateOrnamentBalls(random, [...occupied, ...avoid], ornaments.balls, ornaments.ballCount, ornaments.ballRadius);
     return {
       hangerGroups,
       metalBalls: all.filter((b) => b.finish === 'metal'),

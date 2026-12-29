@@ -23,16 +23,21 @@ describe('注册表完整性', () => {
       const L = s.lighting;
       const hexes: string[] = [
         ...Object.values(s.particles.palette),
-        ...s.ornaments.balls.map(([, hex]) => hex),
+        ...s.ornaments.balls.map((b) => b.hex),
         ...s.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
         L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
         s.glow.spiral, ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
       ];
       for (const h of hexes) expect(h).toMatch(HEX);
-      for (const [f] of s.ornaments.balls) expect(['metal', 'matte']).toContain(f);
+      for (const b of s.ornaments.balls) expect(['metal', 'matte']).toContain(b.finish);
     });
     it('balls 各项 count 之和 = ballCount', () => {
-      expect(s.ornaments.balls.reduce((sum, [, , n]) => sum + n, 0)).toBe(s.ornaments.ballCount);
+      expect(s.ornaments.balls.reduce((sum, b) => sum + b.count, 0)).toBe(s.ornaments.ballCount);
+    });
+    it('ballRadius 是 [min, max] 且 min < max；balls 每项的 size 若有则 min < max', () => {
+      const [r0, r1] = s.ornaments.ballRadius;
+      expect(r0).toBeLessThan(r1);
+      for (const b of s.ornaments.balls) if (b.size) expect(b.size[0]).toBeLessThan(b.size[1]);
     });
     it('hangers 每项的 model 都在 ORNAMENT_MODELS 里、count > 0', () => {
       for (const h of s.ornaments.hangers) {
@@ -53,9 +58,13 @@ describe('CLASSIC 的值 = 改前代码里的常量', () => {
     expect(CLASSIC.particles.greenShare).toBe(0.75);
     expect(CLASSIC.particles.brightness).toEqual({ min: 0.6, max: 1.4, trunk: 0.7 });
   });
-  it('装饰球：48 个，金 20 / 银 7 / 红 13 / 暖白 8', () => {
+  it('装饰球：48 个，金 20 / 银 7 / 红 13 / 暖白 8，半径 0.16–0.28', () => {
     expect(CLASSIC.ornaments.ballCount).toBe(48);
-    expect(CLASSIC.ornaments.balls).toEqual([['metal', '#FFD700', 20], ['metal', '#D4D7DE', 7], ['matte', '#B8202A', 13], ['matte', '#FFF4E0', 8]]);
+    expect(CLASSIC.ornaments.ballRadius).toEqual([0.16, 0.28]);
+    expect(CLASSIC.ornaments.balls).toEqual([
+      { finish: 'metal', hex: '#FFD700', count: 20 }, { finish: 'metal', hex: '#D4D7DE', count: 7 },
+      { finish: 'matte', hex: '#B8202A', count: 13 }, { finish: 'matte', hex: '#FFF4E0', count: 8 },
+    ]);
   });
   it('礼物：方盒 4 / 高盒 3 / 扁盒 3 个变体，hex 和改前 GIFT_VARIANTS 一致', () => {
     expect(CLASSIC.ornaments.gifts.map((vs) => vs.map((p) => p.hex))).toEqual([[null, '#1E7A4A', '#D4AF37', '#F2E6CC'], [null, '#1E7A4A', '#F2E6CC'], [null, '#1E7A4A', '#F2E6CC']]);

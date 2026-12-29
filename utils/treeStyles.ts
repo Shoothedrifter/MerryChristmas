@@ -19,13 +19,22 @@ export interface GiftPaper {
   hex: string | null;
 }
 
+/** 配额里的一项；各项 count 之和 = ballCount（注册表测试校验） */
+export interface BallSpec {
+  finish: BallFinish;
+  hex: string;
+  count: number;
+  /** 半径范围；没填用 OrnamentStyle.ballRadius */
+  size?: readonly [number, number];
+}
+
 /** 粒子云：调色板 + pickPaletteKey 的概率 + 每粒子的亮度系数 */
 export interface ParticleStyle {
   /** 十六进制是 sRGB；THREE.Color 构造时转成线性空间，shader 里直接相加才是物理上正确的混色 */
   palette: Readonly<Record<PaletteKey, string>>;
   /** 金 / 暖白点缀的概率沿枝条（0 根部 → 1 梢部）从 from 升到 to；点缀里 gold 占 goldShare，其余 warmWhite */
   sparkle: { from: number; to: number; goldShare: number };
-  /** 非点缀粒子里 green 占的比例，其余 deepGreen */
+  /** 非点缀粒子里 deepGreen 占的比例，其余 green */
   greenShare: number;
   /** 每粒子的亮度系数在 [min, max] 随机；树干整体乘 trunk */
   brightness: { min: number; max: number; trunk: number };
@@ -48,8 +57,10 @@ export interface HangerStyle {
 /** 装饰：树底的礼物盒、枝上的球和挂件 */
 export interface OrnamentStyle {
   ballCount: number;
+  /** 默认半径范围；classic [0.16, 0.28]（原 ornaments.ts 的 BALL_RADIUS_MIN / MAX） */
+  ballRadius: readonly [number, number];
   /** 配额：展开打乱后按序分配，保证每次各色的数量一致；各项 count 之和必须 = ballCount（注册表测试校验） */
-  balls: ReadonlyArray<readonly [finish: BallFinish, hex: string, count: number]>;
+  balls: ReadonlyArray<BallSpec>;
   /** 三种礼物盒（方盒 / 高盒 / 扁盒）各自的包装纸变体，形状固定（4 / 3 / 3）——配额表 INNER_QUOTA / OUTER_QUOTA 按这个形状索引 */
   gifts: readonly [readonly GiftPaper[], readonly GiftPaper[], readonly GiftPaper[]];
   /** 枝上挂件；顺序 = 摆放顺序（先摆的先占位、共用一张避让表，换顺序 = 换随机序列）。classic = 蝴蝶结 / 雪花 / 雪人 */
@@ -113,9 +124,13 @@ export const CLASSIC: TreeStyleDefinition = {
     brightness: { min: 0.6, max: 1.4, trunk: 0.7 },
   },
   ornaments: {
-    // ornaments.ts 的 BALL_COUNT + BALL_COLORS；色值在 Ornaments.tsx 的 BALL_COLORS
+    // ornaments.ts 的 BALL_COUNT + BALL_COLORS / BALL_RADIUS_MIN / MAX；色值在 Ornaments.tsx 的 BALL_COLORS
     ballCount: 48,
-    balls: [['metal', '#FFD700', 20], ['metal', '#D4D7DE', 7], ['matte', '#B8202A', 13], ['matte', '#FFF4E0', 8]],
+    ballRadius: [0.16, 0.28],
+    balls: [
+      { finish: 'metal', hex: '#FFD700', count: 20 }, { finish: 'metal', hex: '#D4D7DE', count: 7 },
+      { finish: 'matte', hex: '#B8202A', count: 13 }, { finish: 'matte', hex: '#FFF4E0', count: 8 },
+    ],
     // 包装纸变体（原来在 ornaments.ts 的 GIFT_VARIANTS）：方盒（金丝带 + 烫金星）/ 高盒（酒红丝带）/ 扁盒（金丝带）；
     // hex = null 是模型原色（酒红 / 香槟 / 红宝石）。暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值，高盒的暖白配酒红丝带是旧版的搭配
     gifts: [
