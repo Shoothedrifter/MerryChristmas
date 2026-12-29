@@ -275,10 +275,10 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
     ],
     // 白花替代红蝴蝶结、雪花 / 雪人比 classic 少一点、金花替代金叶；顺序 = 摆放顺序
     hangers: [
-      // 花瓣绕 Z 均匀分布，roll 给满让每朵朝向不同；tilt + leanRange 让花面朝外略仰（原型 README：倾斜 15–30°）、lift 让花心略高于枝梢
-      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.2, rollRange: Math.PI, yawJitter: (45 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
+      // 花瓣绕 Z 均匀分布，roll 给满让每朵朝向不同；tilt + leanRange 让花面朝外略仰（原型 README：倾斜 15–30°，tilt 0.3 ≈ 17° 是中心、lean 在两侧散开）、lift 让花心略高于枝梢
+      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.3, rollRange: Math.PI, yawJitter: (45 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
       { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: (15 * Math.PI) / 180, yawJitter: (55 * Math.PI) / 180 },
-      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.25, rollRange: Math.PI, yawJitter: (50 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
+      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.3, rollRange: Math.PI, yawJitter: (50 * Math.PI) / 180, leanRange: (25 * Math.PI) / 180, lift: 0.15 },
       { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
     ],
   },

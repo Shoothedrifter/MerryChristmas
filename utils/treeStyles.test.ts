@@ -197,9 +197,9 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   });
   it('挂件：白花 10 / 香槟雪花 10 / 金花 8 / 雪人 4', () => {
     expect(s.ornaments.hangers).toEqual([
-      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.2, rollRange: 180 * DEG, yawJitter: 45 * DEG, leanRange: 25 * DEG, lift: 0.15 },
+      { model: 'ocean_frost', count: 10, size: [0.5, 0.65], tilt: 0.3, rollRange: 180 * DEG, yawJitter: 45 * DEG, leanRange: 25 * DEG, lift: 0.15 },
       { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: 15 * DEG, yawJitter: 55 * DEG },
-      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.25, rollRange: 180 * DEG, yawJitter: 50 * DEG, leanRange: 25 * DEG, lift: 0.15 },
+      { model: 'ocean_champagne', count: 8, size: [0.5, 0.65], tilt: 0.3, rollRange: 180 * DEG, yawJitter: 50 * DEG, leanRange: 25 * DEG, lift: 0.15 },
       { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
     ]);
   });
