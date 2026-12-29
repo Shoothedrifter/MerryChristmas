@@ -9,7 +9,7 @@ import {
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { CLASSIC, type BallSpec, type HangerStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, type BallSpec, type HangerStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -453,5 +453,18 @@ describe('generateGifts 按 gifts 表', () => {
   it('换 key 排列不同的表：至少有一个 seed 的叠放盒 variant 不同（gifts 参数真的参与布局）', () => {
     const differs = SEEDS.some((seed) => JSON.stringify(generateGifts(createSeededRandom(seed), swapped)) !== JSON.stringify(generateGifts(createSeededRandom(seed))));
     expect(differs).toBe(true);
+  });
+});
+
+describe('Blue Ocean 的大球不穿挂件', () => {
+  it('用 BLUE_OCEAN.ornaments 跑布局，每个球到每个挂件 ≥ 0.99（0.57 + 0.42）', () => {
+    const o = BLUE_OCEAN.ornaments;
+    for (let seed = 1; seed <= 10; seed++) {
+      const random = createSeededRandom(seed);
+      const occupied = generateTreeHangers(random, o.hangers).flat().map((h) => h.position);
+      const balls = generateOrnamentBalls(random, occupied, o.balls, o.ballCount, o.ballRadius);
+      expect(balls).toHaveLength(48);
+      for (const b of balls) for (const p of occupied) expect(dist(b.position, p)).toBeGreaterThanOrEqual(0.99 - 1e-9);
+    }
   });
 });

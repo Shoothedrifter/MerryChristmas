@@ -6,7 +6,7 @@
 import type { OrnamentModel } from './ornamentModels';
 
 /** 注册表；顺序 = 面板下拉的顺序。加风格：这里加 id、TREE_STYLE_NAMES 加显示名、TREE_STYLE_DEFS 加完整对象（四层显式填满） */
-export const TREE_STYLES = ['classic', 'golden_gatsby'] as const;
+export const TREE_STYLES = ['classic', 'golden_gatsby', 'blue_ocean'] as const;
 export type TreeStyle = (typeof TREE_STYLES)[number];
 
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
@@ -113,7 +113,7 @@ export function isTreeStyle(v: unknown): v is TreeStyle {
 }
 
 /** 面板 <option> 的显示名 */
-export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby' };
+export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby', blue_ocean: 'Blue Ocean' };
 
 export const CLASSIC: TreeStyleDefinition = {
   id: 'classic',
@@ -229,7 +229,75 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
   },
 };
 
-export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC, golden_gatsby: GOLDEN_GATSBY };
+// Blue Ocean（参考 docs/differentTreeStyles/blue_ocean.jpg）：雪白 / 雪影蓝灰的树身、蓝银大球、冷白 / 淡蓝的光、银蝶和金叶。
+// 数值是 spec §7.7 第一版，浏览器里对着参考图调；调了就同步改 treeStyles.test.ts 的字面值
+export const BLUE_OCEAN: TreeStyleDefinition = {
+  id: 'blue_ocean',
+  name: 'Blue Ocean',
+  particles: {
+    // key 名沿用不改（§6.5）：三个"绿"key 在这里是雪白的三个层次——green 雪白、deepGreen 雪影蓝灰、fillGreen 枝间更深的蓝灰；
+    // 两个"点缀"key 是宝蓝（gold）和冰白（warmWhite）；trunk 是深海军蓝的树干
+    palette: { deepGreen: '#8FA6C8', green: '#E8EEF5', fillGreen: '#6E86AD', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' },
+    // 点缀概率和 classic 一样，一半宝蓝一半冰白
+    sparkle: { from: 0.1, to: 0.35, goldShare: 0.5 },
+    // 四成雪影：雪白的树身没有雪影就会糊成一团
+    greenShare: 0.4,
+    // 亮度压到 classic 的一半左右：雪白底色叠上 5 万个加法混合的粒子，不压就是一团白光、看不出树形
+    brightness: { min: 0.35, max: 0.9, trunk: 0.5 },
+  },
+  ornaments: {
+    ballCount: 48,
+    // 默认是小球；宝蓝 / 青 / 银三种 metal 球各自带 size，是明显更大的大球（避让距离按各自 size 算，见 ballClearance）
+    ballRadius: [0.14, 0.24],
+    balls: [
+      { finish: 'metal', hex: '#1E4FA3', count: 8, size: [0.3, 0.42] },
+      { finish: 'metal', hex: '#1AA5C0', count: 6, size: [0.28, 0.4] },
+      { finish: 'metal', hex: '#C8D0DC', count: 8, size: [0.26, 0.4] },
+      { finish: 'gloss', hex: '#2E6BD4', count: 6 },
+      { finish: 'matte', hex: '#0F2D6B', count: 8 },
+      { finish: 'matte', hex: '#9FC4E8', count: 6 },
+      { finish: 'metal', hex: '#D4AF37', count: 4 },
+      { finish: 'metal', hex: '#2E8B57', count: 2 },
+    ],
+    // 蓝 / 银 / 冰白包装。hex 没有一个是模型原色（全是替换），但 key 仍按明暗映射：深蓝 → green、银 → gold、冰白 → ivory、宝蓝 → red，
+    // 叠放的小盒按"key ≠ 底盒 key"挑变体，同一种深蓝必须是同一个 key 才不会被叠在一起
+    gifts: [
+      [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }, { key: 'red', hex: '#1E4FA3' }],
+      [{ key: 'gold', hex: '#C8D0DC' }, { key: 'green', hex: '#0F2D6B' }, { key: 'ivory', hex: '#E8F0FF' }],
+      [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }],
+    ],
+    // 银蝶替代红蝴蝶结、雪花 / 雪人比 classic 少一点、加金叶；顺序 = 摆放顺序
+    hangers: [
+      { model: 'butterfly_silver', count: 10, size: [0.7, 1.1], tilt: 0.25, rollRange: (20 * Math.PI) / 180, yawJitter: (45 * Math.PI) / 180 },
+      { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: (15 * Math.PI) / 180, yawJitter: (55 * Math.PI) / 180 },
+      { model: 'leaf_gold', count: 8, size: [0.6, 0.9], tilt: 0.3, rollRange: (30 * Math.PI) / 180, yawJitter: (50 * Math.PI) / 180 },
+      { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
+    ],
+  },
+  lighting: {
+    // 深海军蓝背景；冷白 / 淡蓝的光让雪白树身保持冷色、银球反射出蓝
+    background: '#020618',
+    floor: '#030A1C',
+    ambient: { intensity: 0.4, color: '#BBDDFF' },
+    spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#DDEEFF' },
+    point: { position: [-10, 10, -10], intensity: 400, color: '#88BBFF' },
+    lightformers: [
+      { form: 'circle', intensity: 3, color: '#E8F0FF', position: [0, 12, 0], scale: 20 },
+      { form: 'rect', intensity: 2, color: '#BBDDFF', position: [0, 12, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#88BBFF', position: [7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#BBDDFF', position: [-7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#E8F0FF', position: [0, 12, 7], scale: [8, 3, 1] },
+    ],
+  },
+  glow: {
+    // 冰蓝光带、六枝的雪花星；没有灯串——这个风格靠雪白树身和大球，不靠灯
+    spiral: '#7FD4FF',
+    starDust: ['#E8F4FF', '#7FB8E8'],
+    topStar: { color: '#E8F0FF', emissive: '#88BBFF', light: '#BBDDFF', spikes: 6, innerRatio: 0.3 },
+  },
+};
+
+export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC, golden_gatsby: GOLDEN_GATSBY, blue_ocean: BLUE_OCEAN };
 
 /** 树数据里的 style（可能 undefined / 非法）→ 风格定义；一律回退 classic。返回注册表里的同一个对象，useMemo 依赖它不会误触发 */
 export function resolveTreeStyle(id: TreeStyle | undefined): TreeStyleDefinition {

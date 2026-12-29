@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
 import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
 import { PROCEDURAL_MODELS } from './proceduralModels';
 
@@ -157,6 +157,71 @@ describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
       lights: { color: '#FFF4E0', count: 500, turns: 7, brightness: [0.5, 0.9], size: 5 },
     });
   });
+});
+
+describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
+  const s = BLUE_OCEAN;
+  it('粒子：雪白树身（green 60% / 雪影 40%）、蓝和冰白点缀、亮度压到 classic 一半', () => {
+    expect(s.particles.palette).toEqual({ deepGreen: '#8FA6C8', green: '#E8EEF5', fillGreen: '#6E86AD', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' });
+    expect(s.particles.sparkle).toEqual({ from: 0.1, to: 0.35, goldShare: 0.5 });
+    expect(s.particles.greenShare).toBe(0.4);
+    expect(s.particles.brightness).toEqual({ min: 0.35, max: 0.9, trunk: 0.5 });
+  });
+  it('球：48 个，宝蓝 / 青 / 银是带 size 的大球，其余小球，少量金绿点缀', () => {
+    expect(s.ornaments.ballCount).toBe(48);
+    expect(s.ornaments.ballRadius).toEqual([0.14, 0.24]);
+    expect(s.ornaments.balls).toEqual([
+      { finish: 'metal', hex: '#1E4FA3', count: 8, size: [0.3, 0.42] },
+      { finish: 'metal', hex: '#1AA5C0', count: 6, size: [0.28, 0.4] },
+      { finish: 'metal', hex: '#C8D0DC', count: 8, size: [0.26, 0.4] },
+      { finish: 'gloss', hex: '#2E6BD4', count: 6 },
+      { finish: 'matte', hex: '#0F2D6B', count: 8 },
+      { finish: 'matte', hex: '#9FC4E8', count: 6 },
+      { finish: 'metal', hex: '#D4AF37', count: 4 },
+      { finish: 'metal', hex: '#2E8B57', count: 2 },
+    ]);
+  });
+  it('礼物：蓝银白包装，key 按明暗映射让叠放错开', () => {
+    expect(s.ornaments.gifts).toEqual([
+      [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }, { key: 'red', hex: '#1E4FA3' }],
+      [{ key: 'gold', hex: '#C8D0DC' }, { key: 'green', hex: '#0F2D6B' }, { key: 'ivory', hex: '#E8F0FF' }],
+      [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }],
+    ]);
+  });
+  it('挂件：银蝶 10 / 香槟雪花 10 / 金叶 8 / 雪人 4', () => {
+    expect(s.ornaments.hangers).toEqual([
+      { model: 'butterfly_silver', count: 10, size: [0.7, 1.1], tilt: 0.25, rollRange: 20 * DEG, yawJitter: 45 * DEG },
+      { model: 'snowflake_champagne', count: 10, size: [0.6, 1.3], tilt: 0.35, rollRange: 15 * DEG, yawJitter: 55 * DEG },
+      { model: 'leaf_gold', count: 8, size: [0.6, 0.9], tilt: 0.3, rollRange: 30 * DEG, yawJitter: 50 * DEG },
+      { model: 'snowman_vintage', count: 4, size: [0.8, 1.0], tilt: 0, rollRange: 0, yawJitter: 0 },
+    ]);
+  });
+  it('灯光：深海军蓝背景、冷白 / 淡蓝', () => {
+    expect(s.lighting).toEqual({
+      background: '#020618', floor: '#030A1C',
+      ambient: { intensity: 0.4, color: '#BBDDFF' },
+      spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#DDEEFF' },
+      point: { position: [-10, 10, -10], intensity: 400, color: '#88BBFF' },
+      lightformers: [
+        { form: 'circle', intensity: 3, color: '#E8F0FF', position: [0, 12, 0], scale: 20 },
+        { form: 'rect', intensity: 2, color: '#BBDDFF', position: [0, 12, -7], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#88BBFF', position: [7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#BBDDFF', position: [-7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#E8F0FF', position: [0, 12, 7], scale: [8, 3, 1] },
+      ],
+    });
+  });
+  it('自发光：冰蓝光带、六枝雪花星、没有灯串', () => {
+    expect(s.glow).toEqual({
+      spiral: '#7FD4FF', starDust: ['#E8F4FF', '#7FB8E8'],
+      topStar: { color: '#E8F0FF', emissive: '#88BBFF', light: '#BBDDFF', spikes: 6, innerRatio: 0.3 },
+    });
+  });
+});
+
+it('TREE_STYLES 的顺序 = 面板下拉顺序', () => {
+  expect(TREE_STYLES).toEqual(['classic', 'golden_gatsby', 'blue_ocean']);
+  expect(resolveTreeStyle('blue_ocean')).toBe(BLUE_OCEAN);
 });
 
 describe('isTreeStyle / resolveTreeStyle', () => {

@@ -48,7 +48,8 @@ it('本地存储不可用时返回失败，编辑器仍可继续', () => {
 });
 
 it('草稿里存了被删掉的风格 id：丢掉 style、其余照常恢复', () => {
-  const stale = { ...draft, tree: { ...tree, style: 'blue_ocean' } as unknown as TreeData };
+  // 用一个永远不会被注册的 id：之前写 'blue_ocean'，Blue Ocean 真上线后这条就失效了
+  const stale = { ...draft, tree: { ...tree, style: 'removed_style' } as unknown as TreeData };
   const store = createDraftStore(tree.id);
   expect(store.write(stale)).toBe(true);
   const restored = createDraftStore(tree.id).read()?.tree;
