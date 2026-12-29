@@ -53,6 +53,11 @@ export interface HangerStyle {
   rollRange: number;
   /** 水平朝向在枝条径向上的随机偏转半幅（弧度）：薄片挂件如果全都严格径向朝外，侧面看只剩一条边 */
   yawJitter: number;
+  /** 绕 local X（水平切向）的随机俯仰半幅（弧度），在 roll 之后应用：正 lean 把 local Y 转向 +Z（朝外）、local Z 转向 −Y（朝下）。
+   *  花靠它仰俯、松果 / 吊坠靠它前后倾（"斜向伸出枝叶"）。不填 = 0 且不消耗随机数——classic 的布局靠这一点逐项不变 */
+  leanRange?: number;
+  /** 挂件中心沿 world Y 抬 lift × size：花心略高于枝梢。不填 = 0 */
+  lift?: number;
 }
 
 /** 装饰：树底的礼物盒、枝上的球和挂件 */

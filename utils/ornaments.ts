@@ -253,12 +253,13 @@ export function groupBallsByFinish(balls: readonly OrnamentBall[]): Record<BallF
 
 // ─── 蝴蝶结 / 雪花 / 小雪人 ───
 // 挂在枝条更外侧（85%–100%），比球大，露在松枝表面。蝴蝶结和雪花用 GLB 模型（见 components/Ornaments.tsx）。
-// facing 是正面法线（枝条的径向 + 向上分量 tilt，归一化），roll 是绕法线的转角
+// facing 是正面法线（枝条的径向 + 向上分量 tilt，归一化），roll 是绕法线的转角，lean 是绕 local X 的俯仰角（见 hangerRotation）
 export interface TreeHanger {
   position: [number, number, number];
   size: number;
   facing: [number, number, number];
   roll: number;
+  lean: number;
 }
 
 const HANGER_ALONG_MIN = 0.85;
@@ -267,25 +268,25 @@ const HANGER_ALONG_MAX = 1.0;
 const HANGER_MIN_DISTANCE = 1.1;
 
 // occupied 是已占用的挂件位置表（输入输出共用）：新挂件离表里任何位置太近就重采样，
-// 否则各类挂件会各自随机采样、穿在同一个位置。数量 / 尺寸 / 朝向的参数（count / size / tilt / rollRange / yawJitter）都在 spec 里
+// 否则各类挂件会各自随机采样、穿在同一个位置。数量 / 尺寸 / 朝向的参数（count / size / tilt / rollRange / yawJitter / leanRange / lift）都在 spec 里
 const generateHangers = (spec: HangerStyle, occupied: [number, number, number][], random: () => number): TreeHanger[] => {
-  const { count, size, tilt, rollRange, yawJitter } = spec;
+  const { count, size, tilt, rollRange, yawJitter, leanRange = 0, lift = 0 } = spec;
   const hangers: TreeHanger[] = [];
   for (let i = 0; i < count; i++) {
     const spot = sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, HANGER_MIN_DISTANCE, random);
-    occupied.push(spot.position);
     const yaw = (random() - 0.5) * 2 * yawJitter;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
     const ox = spot.outward[0] * cos - spot.outward[2] * sin;
     const oz = spot.outward[0] * sin + spot.outward[2] * cos;
     const length = Math.hypot(ox, tilt, oz);
-    hangers.push({
-      position: spot.position,
-      size: lerp(size[0], size[1], random()),
-      facing: [ox / length, tilt / length, oz / length],
-      roll: (random() - 0.5) * 2 * rollRange,
-    });
+    const hangerSize = lerp(size[0], size[1], random());
+    const roll = (random() - 0.5) * 2 * rollRange;
+    // lean 的随机数只在 leanRange > 0 时消耗：classic 不填这项，消耗顺序不变，后面挂件的采样点才不变
+    const lean = leanRange > 0 ? (random() - 0.5) * 2 * leanRange : 0;
+    const position: [number, number, number] = [spot.position[0], spot.position[1] + lift * hangerSize, spot.position[2]];
+    occupied.push(position);
+    hangers.push({ position, size: hangerSize, facing: [ox / length, tilt / length, oz / length], roll, lean });
   }
   return hangers;
 };
@@ -298,18 +299,21 @@ export function generateTreeHangers(random: () => number = Math.random, hangers:
 }
 
 // ─── 挂件朝向 ───
-// 把挂件的正面（local +Z）对准 facing、local Y 尽量朝上，再绕法线转 roll，结果写进 out。
+// 把挂件的正面（local +Z）对准 facing、local Y 尽量朝上，再绕法线转 roll，最后绕 local X 俯仰 lean，结果写进 out。
 // 不能用 setFromUnitVectors：它取的是最短旋转，facing 朝 −z 附近时会把 local Y 转得接近朝下，挂件就倒过来了
 const LOOK_ORIGIN = new Vector3();
 const WORLD_UP = new Vector3(0, 1, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
+const X_AXIS = new Vector3(1, 0, 0);
 const lookMatrix = new Matrix4();
 const facingVector = new Vector3();
 const rollQuaternion = new Quaternion();
-export function hangerRotation(facing: readonly [number, number, number], roll: number, out: Quaternion): Quaternion {
+const leanQuaternion = new Quaternion();
+export function hangerRotation(facing: readonly [number, number, number], roll: number, lean: number, out: Quaternion): Quaternion {
   lookMatrix.lookAt(facingVector.fromArray(facing), LOOK_ORIGIN, WORLD_UP);
   out.setFromRotationMatrix(lookMatrix);
   if (roll !== 0) out.multiply(rollQuaternion.setFromAxisAngle(Z_AXIS, roll));
+  if (lean !== 0) out.multiply(leanQuaternion.setFromAxisAngle(X_AXIS, lean));
   return out;
 }
 

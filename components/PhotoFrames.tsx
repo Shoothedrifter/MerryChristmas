@@ -99,11 +99,11 @@ export const PhotoFrames: React.FC<PhotoFramesProps> = ({ frames, slots, sharedS
       const slot = slots[f.slot];
       const group = groups.current.get(f.id);
       if (!slot || !group) continue;
-      // 和挂件一致：静止时在噪声场里漂，展开时散开并绕树轴螺旋；正面转到 facing，再按 roll 微倾
+      // 和挂件一致：静止时在噪声场里漂，展开时散开并绕树轴螺旋；正面转到 facing，再按 roll 微倾（相框不俯仰，lean 传 0）
       const { yaw } = scatterPose(slot.position, e, t, out);
       group.position.fromArray(out);
       spin.setFromAxisAngle(Y_AXIS, yaw);
-      hangerRotation(slot.facing, slot.roll, self);
+      hangerRotation(slot.facing, slot.roll, 0, self);
       group.quaternion.copy(spin).multiply(self);
     }
   });

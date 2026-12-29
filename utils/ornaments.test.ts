@@ -319,21 +319,21 @@ describe('hangerRotation', () => {
     expect(v.z).toBeCloseTo(expected[2], 10);
   };
   it('正面朝 +z：local Z → +z，local Y 朝上，local X → +x', () => {
-    const q = hangerRotation([0, 0, 1], 0, out);
+    const q = hangerRotation([0, 0, 1], 0, 0, out);
     expect(q).toBe(out);
     expectDir(axis(q, [0, 0, 1]), [0, 0, 1]);
     expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
     expectDir(axis(q, [1, 0, 0]), [1, 0, 0]);
   });
   it('正面朝 −z：local Y 仍然朝上（不能倒过来）', () => {
-    const q = hangerRotation([0, 0, -1], 0, out);
+    const q = hangerRotation([0, 0, -1], 0, 0, out);
     expectDir(axis(q, [0, 0, 1]), [0, 0, -1]);
     expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
     expectDir(axis(q, [1, 0, 0]), [-1, 0, 0]);
   });
   it('正面朝 ±x：local Y 朝上', () => {
     for (const sign of [1, -1]) {
-      const q = hangerRotation([sign, 0, 0], 0, out);
+      const q = hangerRotation([sign, 0, 0], 0, 0, out);
       expectDir(axis(q, [0, 0, 1]), [sign, 0, 0]);
       expectDir(axis(q, [0, 1, 0]), [0, 1, 0]);
     }
@@ -343,7 +343,7 @@ describe('hangerRotation', () => {
     for (const f of [[0.6, 0.3, 0.7], [-0.7, 0.2, -0.7], [0.7, 0.25, -0.7], [-0.6, 0.2, 0.8], [0, 0.3, -1]]) {
       const len = Math.hypot(...f);
       const facing: P = [f[0] / len, f[1] / len, f[2] / len];
-      const q = hangerRotation(facing, 0, out);
+      const q = hangerRotation(facing, 0, 0, out);
       const z = axis(q, [0, 0, 1]);
       expectDir(z, facing);
       const y = axis(q, [0, 1, 0]);
@@ -352,8 +352,18 @@ describe('hangerRotation', () => {
     }
   });
   it('roll 绕法线转：正面朝 +z 时 roll 90° 把 local Y 转到 −x', () => {
-    const q = hangerRotation([0, 0, 1], 90 * DEG, out);
+    const q = hangerRotation([0, 0, 1], 90 * DEG, 0, out);
     expectDir(axis(q, [0, 0, 1]), [0, 0, 1]);
+    expectDir(axis(q, [0, 1, 0]), [-1, 0, 0]);
+  });
+  it('lean 绕 local X 俯仰：正面朝 +z、roll 0 时 lean +90° 把 local Y 转到 +z（顶端朝外）、local Z 转到 −y（正面朝下）', () => {
+    const q = hangerRotation([0, 0, 1], 0, 90 * DEG, out);
+    expectDir(axis(q, [0, 1, 0]), [0, 0, 1]);
+    expectDir(axis(q, [0, 0, 1]), [0, -1, 0]);
+    expectDir(axis(q, [1, 0, 0]), [1, 0, 0]);
+  });
+  it('lean 在 roll 之后应用、roll 的结果不受 lean 0 影响', () => {
+    const q = hangerRotation([0, 0, 1], 90 * DEG, 0, out);
     expectDir(axis(q, [0, 1, 0]), [-1, 0, 0]);
   });
 });
@@ -421,6 +431,32 @@ describe('generateTreeHangers 按 hangers 表', () => {
     const [ga, gb] = generateTreeHangers(createSeededRandom(13), [a, b]);
     for (const h of ga) expect(h.facing[1]).toBeCloseTo(0.35 / Math.hypot(1, 0.35), 6);
     for (const h of gb) expect(h.facing[1]).toBeCloseTo(0.9 / Math.hypot(1, 0.9), 6);
+  });
+  it('leanRange：|lean| ≤ leanRange 且不全为 0；classic 的 lean 全 0', () => {
+    const a: HangerStyle = { model: 'snowflake_champagne', count: 6, size: [0.6, 1.3], tilt: 0.35, rollRange: 0, yawJitter: 0, leanRange: 30 * DEG };
+    const [ga] = generateTreeHangers(createSeededRandom(17), [a]);
+    for (const h of ga) expect(Math.abs(h.lean)).toBeLessThanOrEqual(30 * DEG + 1e-9);
+    expect(ga.some((h) => Math.abs(h.lean) > 1e-6)).toBe(true);
+    for (const h of generateTreeHangers(createSeededRandom(17), CLASSIC.ornaments.hangers).flat()) expect(h.lean).toBe(0);
+  });
+  it('leanRange 为 0 或不填时不消耗随机数：同 seed 下后续挂件位置不变；填了非 0 才变', () => {
+    const [bow, snowflake] = CLASSIC.ornaments.hangers;
+    const base = generateTreeHangers(createSeededRandom(19), [bow, snowflake]);
+    const zero = generateTreeHangers(createSeededRandom(19), [{ ...bow, leanRange: 0 }, snowflake]);
+    const nonzero = generateTreeHangers(createSeededRandom(19), [{ ...bow, leanRange: 30 * DEG }, snowflake]);
+    expect(zero).toEqual(base);
+    expect(nonzero[1].map((h) => h.position)).not.toEqual(base[1].map((h) => h.position));
+  });
+  it('lift：挂件中心沿 Y 抬 lift × size，水平位置和 size 不变（不消耗随机数）', () => {
+    const a: HangerStyle = { model: 'snowflake_champagne', count: 6, size: [0.6, 1.3], tilt: 0.35, rollRange: 0, yawJitter: 0 };
+    const [flat] = generateTreeHangers(createSeededRandom(23), [a]);
+    const [lifted] = generateTreeHangers(createSeededRandom(23), [{ ...a, lift: 0.2 }]);
+    for (let i = 0; i < flat.length; i++) {
+      expect(lifted[i].position[0]).toBeCloseTo(flat[i].position[0], 10);
+      expect(lifted[i].position[2]).toBeCloseTo(flat[i].position[2], 10);
+      expect(lifted[i].position[1] - flat[i].position[1]).toBeCloseTo(0.2 * flat[i].size, 10);
+      expect(lifted[i].size).toBe(flat[i].size);
+    }
   });
 });
 

@@ -275,10 +275,10 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       });
     };
     for (const f of BALL_FINISHES) writeBalls(ballRefs[f].current, ballsByFinish[f]);
-    // 挂件：正面转到 facing、local Y 朝上（见 hangerRotation）；共享矩阵的几种几何一起写
+    // 挂件：正面转到 facing、local Y 朝上（见 hangerRotation）、绕 local X 俯仰 lean；共享矩阵的几种几何一起写
     const writeHangers = (meshes: (THREE.InstancedMesh | null)[], list: TreeHanger[]) => {
       list.forEach((h, i) => {
-        hangerRotation(h.facing, h.roll, self);
+        hangerRotation(h.facing, h.roll, h.lean, self);
         scale.setScalar(h.size);
         write(meshes, i, h.position);
       });
