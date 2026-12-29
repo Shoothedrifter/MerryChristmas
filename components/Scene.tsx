@@ -33,6 +33,8 @@ interface SceneProps {
   onSelectFrame?: (frame: PhotoFrame) => void;
   /** 编辑页传 true：进页面就把三款相框 PNG 都加载好，第一张照片上传后立刻能套上相框 */
   preloadFrameStyles?: boolean;
+  /** 编辑页传 true：挂件 GLB 全部预加载，切风格时新风格的挂件立刻在；观看页 / 首页只加载当前风格用到的 */
+  preloadHangers?: boolean;
   /** 树要显示在 canvas 里的那块区域（编辑页桌面端 canvas 铺满视口、树留在舞台里）；透传给 CameraFraming 做 view offset */
   viewBounds?: ViewBounds | null;
   /** 舞台的整套外观：背景 / 灯光 / 地板 + 粒子 / 装饰 / 自发光三层，默认 classic。要传注册表里的稳定引用（resolveTreeStyle 的返回值） */
@@ -94,7 +96,7 @@ const ReflectiveFloorMaterial: React.FC<{ color: string }> = ({ color }) => {
   );
 };
 
-export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, viewBounds, treeStyle = CLASSIC }) => {
+export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, preloadFrameStyles = false, preloadHangers = false, viewBounds, treeStyle = CLASSIC }) => {
   const quality = useSyncExternalStore(subscribeSceneQuality, readSceneQuality);
   const { lighting, glow } = treeStyle;
   // SelectiveBloom 要借一盏灯来触发它的内部 effect；用 useMemo 固定数组引用，内联数组会让它每次重渲染都重新挂卸光源
@@ -144,7 +146,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
         {glow.lights && lightsPalette && lightPoints && (
           <TreePoints key="lights" sharedState={sharedState} seed={tree?.seed} particles={lightsPalette} points={lightPoints} size={glow.lights.size} />
         )}
-        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} />
+        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} preloadHangers={preloadHangers} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
         <SpiralLights sharedState={sharedState} color={glow.spiral} />
       </group>

@@ -29,6 +29,8 @@ interface OrnamentsProps {
   modelDirectory: string;
   /** 装饰的数量 / 配色 / 挂件表，默认 classic。要传注册表里的稳定引用（resolveTreeStyle 的返回值），每次渲染新建的对象会让布局每帧重算 */
   ornaments?: OrnamentStyle;
+  /** 编辑页传 true：七个挂件 GLB 全部预加载，切风格时新风格的挂件立刻在、不等下载；首页 / 观看页只加载当前风格 hangers 表用到的 */
+  preloadHangers?: boolean;
 }
 
 // avoid 的默认值必须是模块级常量：写 `avoid = []` 每次渲染都是新数组，下面 useMemo 的依赖失效，首页布局会每帧变
@@ -72,10 +74,13 @@ function loadModel(url: string, prepare?: (parts: ModelPart[]) => void): Promise
 }
 
 // 异步加载 GLB，加载完成前返回 null（对应物件先不渲染）。模块级缓存，StrictMode 双挂载也只下载一次。
-// prepare 要传模块级的稳定引用，否则 effect 会反复触发
-function useModelParts(url: string, prepare?: (parts: ModelPart[]) => void): ModelPart[] | null {
+// prepare 要传模块级的稳定引用，否则 effect 会反复触发。
+// enabled = false 时不发请求（挂件 GLB 按风格的 hangers 表加载）；之后变回 true 时 effect 重跑，
+// loadModel 走模块级缓存或第一次下载，已加载过的 parts 引用不变、不会多一次渲染
+function useModelParts(url: string, prepare?: (parts: ModelPart[]) => void, enabled = true): ModelPart[] | null {
   const [parts, setParts] = useState<ModelPart[] | null>(null);
   useEffect(() => {
+    if (!enabled) return;
     let alive = true;
     loadModel(url, prepare).then(
       (p) => {
@@ -86,7 +91,7 @@ function useModelParts(url: string, prepare?: (parts: ModelPart[]) => void): Mod
     return () => {
       alive = false;
     };
-  }, [url, prepare]);
+  }, [url, prepare, enabled]);
   return parts;
 }
 
@@ -141,7 +146,7 @@ const BALL_MATERIALS: Record<BallFinish, { roughness: number; metalness: number 
 // 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
 // hangers 表里每一类挂件一个模型。每个 GLB primitive 一个 instancedMesh，挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
-export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments }) => {
+export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments, preloadHangers = false }) => {
   // 装饰球每种 finish 一个 instancedMesh。hook 不能放在 map 里，三个各调一次再收成按 finish 的表；
   // 表每次渲染都是新对象，但它只在 effect / useFrame 里按 .current 读、不进依赖，没关系
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
@@ -153,17 +158,19 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>([]);
   const hangerRefs = useRef<(THREE.InstancedMesh | null)[][]>([]);
 
-  // hook 不能放在 map 里，十个模型各调一次
+  // hook 不能放在 map 里，十个模型各调一次。挂件 GLB 只在当前风格的 hangers 表用到时才加载——七个挂件模型没有哪个风格全用到，
+  // 首页（classic）和观看页不该为用不到的模型付下载；编辑页会切风格，全部预加载。变了的只有第三个参数，hook 的数量和顺序不变
+  const wantsHanger = (model: OrnamentModel) => preloadHangers || ornaments.hangers.some((h) => h.model === model);
   const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift);
   const giftParts1 = useModelParts(`${modelDirectory}/gift_champagne_tall.glb`, brightenGift);
   const giftParts2 = useModelParts(`${modelDirectory}/gift_ruby_wide.glb`, brightenGift);
-  const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`);
-  const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`);
-  const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman);
-  const gatsbyPineParts = useModelParts(`${modelDirectory}/gatsby_pine.glb`, normalizeToUnit);
-  const gatsbyShellParts = useModelParts(`${modelDirectory}/gatsby_shell.glb`, normalizeToUnit);
-  const oceanFrostParts = useModelParts(`${modelDirectory}/ocean_frost.glb`, normalizeToUnit);
-  const oceanChampagneParts = useModelParts(`${modelDirectory}/ocean_champagne.glb`, normalizeToUnit);
+  const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`, undefined, wantsHanger('bow_cranberry_satin'));
+  const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`, undefined, wantsHanger('snowflake_champagne'));
+  const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman, wantsHanger('snowman_vintage'));
+  const gatsbyPineParts = useModelParts(`${modelDirectory}/gatsby_pine.glb`, normalizeToUnit, wantsHanger('gatsby_pine'));
+  const gatsbyShellParts = useModelParts(`${modelDirectory}/gatsby_shell.glb`, normalizeToUnit, wantsHanger('gatsby_shell'));
+  const oceanFrostParts = useModelParts(`${modelDirectory}/ocean_frost.glb`, normalizeToUnit, wantsHanger('ocean_frost'));
+  const oceanChampagneParts = useModelParts(`${modelDirectory}/ocean_champagne.glb`, normalizeToUnit, wantsHanger('ocean_champagne'));
   // 程序化模型当场构建、模块级缓存，不经过 useModelParts；依赖空数组只算一次
   const proceduralParts = useMemo(
     () => Object.fromEntries(Object.entries(PROCEDURAL_MODELS).map(([k, build]) => [k, build()])) as Record<keyof typeof PROCEDURAL_MODELS, ModelPart[]>,
