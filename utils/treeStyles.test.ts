@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CLASSIC, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
+import { CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
 import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
 import { PROCEDURAL_MODELS } from './proceduralModels';
 
 const HEX = /^#[0-9a-fA-F]{6}$/;
-const BOW_ROLL = (25 * Math.PI) / 180, BOW_YAW = (20 * Math.PI) / 180;
+const DEG = Math.PI / 180;
+const BOW_ROLL = 25 * DEG, BOW_YAW = 20 * DEG;
 const SNOWFLAKE_ROLL = (15 * Math.PI) / 180, SNOWFLAKE_YAW = (55 * Math.PI) / 180;
 
 describe('注册表完整性', () => {
@@ -110,15 +111,66 @@ describe('CLASSIC 的值 = 改前代码里的常量', () => {
   });
 });
 
+describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
+  const s = GOLDEN_GATSBY;
+  it('粒子：深墨绿树身、密一点的暖白闪点、压暗', () => {
+    expect(s.particles.palette).toEqual({ deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFF4E0' });
+    expect(s.particles.sparkle).toEqual({ from: 0.2, to: 0.55, goldShare: 0.3 });
+    expect(s.particles.greenShare).toBe(0.7);
+    expect(s.particles.brightness).toEqual({ min: 0.55, max: 1.3, trunk: 0.6 });
+  });
+  it('球：48 个，亮金 10 / 古金 10 / 铜 6 / 亮面香槟 6 / 哑光金 8 / 古铜 8，不带 size', () => {
+    expect(s.ornaments.ballCount).toBe(48);
+    expect(s.ornaments.ballRadius).toEqual([0.16, 0.28]);
+    expect(s.ornaments.balls).toEqual([
+      { finish: 'metal', hex: '#FFD700', count: 10 }, { finish: 'metal', hex: '#C9A227', count: 10 }, { finish: 'metal', hex: '#B87333', count: 6 },
+      { finish: 'gloss', hex: '#E8B86D', count: 6 }, { finish: 'matte', hex: '#A8862A', count: 8 }, { finish: 'matte', hex: '#6E4A1E', count: 8 },
+    ]);
+  });
+  it('礼物和 classic 一致', () => expect(s.ornaments.gifts).toEqual(CLASSIC.ornaments.gifts));
+  it('挂件：闪粉金星 14 / 金松果 8 / 酒红蝴蝶结 6', () => {
+    expect(s.ornaments.hangers).toEqual([
+      { model: 'star_glitter_gold', count: 14, size: [0.7, 1.2], tilt: 0.3, rollRange: 15 * DEG, yawJitter: 50 * DEG },
+      { model: 'pinecone_gold', count: 8, size: [0.6, 0.9], tilt: 0.1, rollRange: 20 * DEG, yawJitter: 25 * DEG },
+      { model: 'bow_cranberry_satin', count: 6, size: [0.75, 1.0], tilt: 0.2, rollRange: 25 * DEG, yawJitter: 20 * DEG },
+    ]);
+  });
+  it('灯光：深棕黑背景、全暖金 / 琥珀', () => {
+    expect(s.lighting).toEqual({
+      background: '#080502', floor: '#0B0703',
+      ambient: { intensity: 0.45, color: '#FFD9A8' },
+      spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 850, color: '#FFCC88' },
+      point: { position: [-10, 10, -10], intensity: 400, color: '#FF9944' },
+      lightformers: [
+        { form: 'circle', intensity: 3, color: '#FFD090', position: [0, 12, 0], scale: 20 },
+        { form: 'rect', intensity: 2.5, color: '#FFB860', position: [0, 12, -7], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2.5, color: '#E8903A', position: [7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2.5, color: '#FFB860', position: [-7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2.5, color: '#FFD9A8', position: [0, 12, 7], scale: [8, 3, 1] },
+      ],
+    });
+  });
+  it('自发光：琥珀光带、八角星、满树灯串', () => {
+    expect(s.glow).toEqual({
+      spiral: '#F2B84A', starDust: ['#FFF0D0', '#F2C879'],
+      topStar: { color: '#FFD700', emissive: '#FFAA00', light: '#FFD700', spikes: 8, innerRatio: 0.42 },
+      lights: { color: '#FFF4E0', count: 500, turns: 7, brightness: [0.5, 0.9], size: 5 },
+    });
+  });
+});
+
 describe('isTreeStyle / resolveTreeStyle', () => {
   it('只认注册表里的字符串', () => {
     expect(isTreeStyle('classic')).toBe(true);
+    expect(isTreeStyle('golden_gatsby')).toBe(true);
     expect(isTreeStyle('nope')).toBe(false);
     expect(isTreeStyle(undefined)).toBe(false);
     expect(isTreeStyle(1)).toBe(false);
   });
   it('undefined 和非法值都回退 classic；同一 id 每次返回同一个对象', () => {
     expect(resolveTreeStyle('classic')).toBe(CLASSIC);
+    expect(resolveTreeStyle('golden_gatsby')).toBe(GOLDEN_GATSBY);
+    expect(resolveTreeStyle(undefined)).toBe(CLASSIC);
     expect(resolveTreeStyle(undefined)).toBe(CLASSIC);
     expect(resolveTreeStyle('nope' as 'classic')).toBe(CLASSIC);
     expect(resolveTreeStyle('classic')).toBe(resolveTreeStyle('classic'));

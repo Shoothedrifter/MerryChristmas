@@ -6,7 +6,7 @@
 import type { OrnamentModel } from './ornamentModels';
 
 /** 注册表；顺序 = 面板下拉的顺序。加风格：这里加 id、TREE_STYLE_NAMES 加显示名、TREE_STYLE_DEFS 加完整对象（四层显式填满） */
-export const TREE_STYLES = ['classic'] as const;
+export const TREE_STYLES = ['classic', 'golden_gatsby'] as const;
 export type TreeStyle = (typeof TREE_STYLES)[number];
 
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
@@ -113,7 +113,7 @@ export function isTreeStyle(v: unknown): v is TreeStyle {
 }
 
 /** 面板 <option> 的显示名 */
-export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic' };
+export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby' };
 
 export const CLASSIC: TreeStyleDefinition = {
   id: 'classic',
@@ -172,7 +172,64 @@ export const CLASSIC: TreeStyleDefinition = {
   },
 };
 
-export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC };
+// Golden Gatsby（参考 docs/differentTreeStyles/golden_Gatsby1.jpg / 2.jpg）：深墨绿树身压暗、金 / 铜 / 香槟的装饰、琥珀灯光、满树暖白灯串。
+// 数值是 spec §7.7 第一版，浏览器里对着参考图调；调了就同步改 treeStyles.test.ts 的字面值
+export const GOLDEN_GATSBY: TreeStyleDefinition = {
+  id: 'golden_gatsby',
+  name: 'Golden Gatsby',
+  particles: {
+    // 三个"绿"key 在这里是深墨绿树身的三个层次：deepGreen 深墨绿、green 稍亮的墨绿、fillGreen 枝间空隙的最暗色；trunk 沿用棕色；
+    // 两个点缀 key：gold 金色闪点、warmWhite 暖白闪点（和灯串一起撑起"满树小灯"的观感）
+    palette: { deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFF4E0' },
+    // 比 classic 密的闪点（0.2 → 0.55），七成是暖白
+    sparkle: { from: 0.2, to: 0.55, goldShare: 0.3 },
+    greenShare: 0.7,
+    // 树身压暗一点让金球突出
+    brightness: { min: 0.55, max: 1.3, trunk: 0.6 },
+  },
+  ornaments: {
+    ballCount: 48,
+    ballRadius: [0.16, 0.28],
+    // 亮金 / 古金 / 铜 / 亮面香槟 / 哑光金 / 古铜——亮哑混搭
+    balls: [
+      { finish: 'metal', hex: '#FFD700', count: 10 }, { finish: 'metal', hex: '#C9A227', count: 10 }, { finish: 'metal', hex: '#B87333', count: 6 },
+      { finish: 'gloss', hex: '#E8B86D', count: 6 }, { finish: 'matte', hex: '#A8862A', count: 8 }, { finish: 'matte', hex: '#6E4A1E', count: 8 },
+    ],
+    // 和 classic 一致：参考图就是金 / 酒红 / 墨绿礼物盒
+    gifts: CLASSIC.ornaments.gifts,
+    // 闪粉金星替代雪花的位置（最多）、金松果、酒红蝴蝶结（图里有红：圣诞老人的帽子和红蝴蝶结）
+    hangers: [
+      { model: 'star_glitter_gold', count: 14, size: [0.7, 1.2], tilt: 0.3, rollRange: (15 * Math.PI) / 180, yawJitter: (50 * Math.PI) / 180 },
+      { model: 'pinecone_gold', count: 8, size: [0.6, 0.9], tilt: 0.1, rollRange: (20 * Math.PI) / 180, yawJitter: (25 * Math.PI) / 180 },
+      { model: 'bow_cranberry_satin', count: 6, size: [0.75, 1.0], tilt: 0.2, rollRange: (25 * Math.PI) / 180, yawJitter: (20 * Math.PI) / 180 },
+    ],
+  },
+  lighting: {
+    // 深棕黑背景；全暖金 / 琥珀的 Lightformer 让金属球反射出金色
+    background: '#080502',
+    floor: '#0B0703',
+    ambient: { intensity: 0.45, color: '#FFD9A8' },
+    spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 850, color: '#FFCC88' },
+    point: { position: [-10, 10, -10], intensity: 400, color: '#FF9944' },
+    lightformers: [
+      { form: 'circle', intensity: 3, color: '#FFD090', position: [0, 12, 0], scale: 20 },
+      { form: 'rect', intensity: 2.5, color: '#FFB860', position: [0, 12, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2.5, color: '#E8903A', position: [7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2.5, color: '#FFB860', position: [-7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2.5, color: '#FFD9A8', position: [0, 12, 7], scale: [8, 3, 1] },
+    ],
+  },
+  glow: {
+    // 琥珀光带、暖白星尘、金色八角星（Art Deco 味道）
+    spiral: '#F2B84A',
+    starDust: ['#FFF0D0', '#F2C879'],
+    topStar: { color: '#FFD700', emissive: '#FFAA00', light: '#FFD700', spikes: 8, innerRatio: 0.42 },
+    // 满树暖白灯串——这个风格最显眼的特征
+    lights: { color: '#FFF4E0', count: 500, turns: 7, brightness: [0.5, 0.9], size: 5 },
+  },
+};
+
+export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC, golden_gatsby: GOLDEN_GATSBY };
 
 /** 树数据里的 style（可能 undefined / 非法）→ 风格定义；一律回退 classic。返回注册表里的同一个对象，useMemo 依赖它不会误触发 */
 export function resolveTreeStyle(id: TreeStyle | undefined): TreeStyleDefinition {
