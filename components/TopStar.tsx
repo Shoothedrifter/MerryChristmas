@@ -25,13 +25,13 @@ export const TopStar: React.FC<TopStarProps> = ({ sharedState, topStar = CLASSIC
   const meshRef = useRef<THREE.Mesh>(null);
   const baseY = 6;
 
-  // 五角星轮廓：10 个顶点在外半径和内半径之间交替
+  // 星形轮廓：spikes 个角，顶点在外半径和内半径之间交替。外半径固定、内半径按风格的 innerRatio 算（不填 = 五角星的 0.28）
   const starShape = useMemo(() => {
     const shape = new THREE.Shape();
-    const spikes = 5;
+    const spikes = topStar.spikes ?? 5;
     // 缩小一点，免得挡住上方的标题
     const outerRadius = 0.55;
-    const innerRadius = 0.28;
+    const innerRadius = 0.55 * (topStar.innerRatio ?? 0.28 / 0.55);
 
     // 从顶点开始
     shape.moveTo(0, outerRadius);
@@ -42,7 +42,7 @@ export const TopStar: React.FC<TopStarProps> = ({ sharedState, topStar = CLASSIC
     }
     shape.closePath();
     return shape;
-  }, []);
+  }, [topStar.spikes, topStar.innerRatio]);
 
   const extrudeSettings = useMemo(() => ({
     depth: 0.25, // 薄一些，整体更小巧

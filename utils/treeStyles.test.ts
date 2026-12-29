@@ -40,6 +40,11 @@ describe('注册表完整性', () => {
       expect(L.brightness[0]).toBeLessThan(L.brightness[1]);
       expect(L.size).toBeGreaterThan(0);
     });
+    it('topStar 的 spikes 若有 ≥ 3、innerRatio 若有在 (0, 1)', () => {
+      const { spikes, innerRatio } = s.glow.topStar;
+      if (spikes !== undefined) expect(spikes).toBeGreaterThanOrEqual(3);
+      if (innerRatio !== undefined) { expect(innerRatio).toBeGreaterThan(0); expect(innerRatio).toBeLessThan(1); }
+    });
     it('balls 各项 count 之和 = ballCount', () => {
       expect(s.ornaments.balls.reduce((sum, b) => sum + b.count, 0)).toBe(s.ornaments.ballCount);
     });
