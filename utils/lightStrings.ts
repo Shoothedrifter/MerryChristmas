@@ -2,7 +2,7 @@
 // 只是粒子位置不是松针而是沿螺旋线采样、调色板是单色。位置只依赖 seed，和树风格无关（圈数由风格给）
 import { TIER_RADIUS_MARGIN, TREE_BASE_RADIUS, TREE_HEIGHT, TREE_TOP_Y, TRUNK_TOP_Y, type TreeParticle } from './particleDistribution';
 import { createSeededRandom } from './seededRandom';
-import type { ParticleStyle } from './treeStyles';
+import type { GlowStyle, ParticleStyle } from './treeStyles';
 
 // 参数 t 沿树高的范围：0.12 避开树底礼物区，0.95 不超树尖
 export const LIGHT_T_MIN = 0.12;
@@ -45,15 +45,9 @@ export function generateLightStringParticles(count: number, seed: number | undef
   return out;
 }
 
-// Task 4 给 GlowStyle 加 lights 字段后，这里的参数类型改成 NonNullable<GlowStyle['lights']>
-export interface LightStringSpec {
-  color: string;
-  brightness: readonly [number, number];
-}
-
 // 单色调色板：六个 key 全同一个色，pickPaletteKey 取哪个都一样，所以 sparkle / greenShare 全 0。
 // trunk 亮度固定 1——灯串没有树干粒子，这个值不会被用到，填 1 只是让类型完整
-export function lightStringPalette(lights: LightStringSpec): ParticleStyle {
+export function lightStringPalette(lights: NonNullable<GlowStyle['lights']>): ParticleStyle {
   const c = lights.color;
   return {
     palette: { deepGreen: c, green: c, gold: c, warmWhite: c, trunk: c, fillGreen: c },

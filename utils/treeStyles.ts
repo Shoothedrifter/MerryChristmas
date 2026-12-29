@@ -94,6 +94,9 @@ export interface GlowStyle {
   starDust: readonly [string, string];
   /** 树顶星的材质色 / 自发光色 / 自带点光的色 */
   topStar: { color: string; emissive: string; light: string };
+  /** 灯串（可选）：没有就不画。小灯泡贴粒子云表面绕树螺旋（utils/lightStrings.ts），复用 TreePoints 的点精灵管线。
+   * brightness 是每粒子的亮度系数范围；size 是点精灵的 uSize（和粒子同一套单位） */
+  lights?: { color: string; count: number; turns: number; brightness: readonly [number, number]; size: number };
 }
 
 export interface TreeStyleDefinition {

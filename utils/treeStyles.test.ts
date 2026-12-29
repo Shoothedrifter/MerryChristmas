@@ -27,9 +27,18 @@ describe('注册表完整性', () => {
         ...s.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
         L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
         s.glow.spiral, ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
+        ...(s.glow.lights ? [s.glow.lights.color] : []),
       ];
       for (const h of hexes) expect(h).toMatch(HEX);
       for (const b of s.ornaments.balls) expect(['metal', 'matte', 'gloss']).toContain(b.finish);
+    });
+    it('lights 若有：count > 0、turns > 0、brightness 递增、size > 0', () => {
+      const L = s.glow.lights;
+      if (!L) return;
+      expect(L.count).toBeGreaterThan(0);
+      expect(L.turns).toBeGreaterThan(0);
+      expect(L.brightness[0]).toBeLessThan(L.brightness[1]);
+      expect(L.size).toBeGreaterThan(0);
     });
     it('balls 各项 count 之和 = ballCount', () => {
       expect(s.ornaments.balls.reduce((sum, b) => sum + b.count, 0)).toBe(s.ornaments.ballCount);

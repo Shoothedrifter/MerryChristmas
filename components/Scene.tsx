@@ -22,6 +22,7 @@ import { generateFrameSlots } from '../utils/frameSlots';
 import { selectSceneQuality } from '../utils/sceneQuality';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 import { CLASSIC, type TreeStyleDefinition } from '../utils/treeStyles';
+import { generateLightStringParticles, lightStringPalette } from '../utils/lightStrings';
 import * as THREE from 'three';
 
 interface SceneProps {
@@ -106,6 +107,13 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   // 消耗顺序决定了同 seed 可重现；装饰球避开这些点，相框本身也挂在上面
   const frameSlots = useMemo(() => (tree ? generateFrameSlots(random) : []), [random]);
   const avoid = useMemo(() => frameSlots.map((s) => s.position), [frameSlots]);
+  // 灯串（风格有 glow.lights 才画）：位置按 seed 采样、不走上面那条 random 流（不改变装饰布局的消耗顺序）；调色板单色。
+  // glow.lights 是风格表里的稳定引用，切风格才重算
+  const lightsPalette = useMemo(() => (glow.lights ? lightStringPalette(glow.lights) : null), [glow.lights]);
+  const lightPoints = useMemo(
+    () => (glow.lights ? generateLightStringParticles(glow.lights.count, tree?.seed, glow.lights.turns) : null),
+    [glow.lights, tree?.seed],
+  );
   return (
     <Canvas
       dpr={quality.dpr}
@@ -133,6 +141,9 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
         <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} />
+        {glow.lights && lightsPalette && lightPoints && (
+          <TreePoints key="lights" sharedState={sharedState} seed={tree?.seed} particles={lightsPalette} points={lightPoints} size={glow.lights.size} />
+        )}
         <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
         <SpiralLights sharedState={sharedState} color={glow.spiral} />
