@@ -9,7 +9,7 @@ import {
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { BLUE_OCEAN, CLASSIC, type BallSpec, type HangerStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, type BallSpec, type HangerStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -249,10 +249,15 @@ describe('generateOrnamentBalls 的尺寸分级和避让距离', () => {
 });
 
 describe('groupBallsByFinish', () => {
-  it('三组之和 = 输入长度、各组只含自己的 finish、空输入返回三组空数组', () => {
-    const out = generateOrnamentBalls(createSeededRandom(1));
+  // 输入要用含 gloss 的配额：classic 没有 gloss 球，走默认配额时 g.gloss 恒为空，对 gloss 的断言全是恒真
+  it('三组之和 = 输入长度、各组只含自己的 finish、gloss 球真的进了 gloss 组、空输入返回三组空数组', () => {
+    const o = GOLDEN_GATSBY.ornaments;
+    const out = generateOrnamentBalls(createSeededRandom(1), [], o.balls, o.ballCount, o.ballRadius);
     const g = groupBallsByFinish(out);
     expect(g.metal.length + g.matte.length + g.gloss.length).toBe(out.length);
+    expect(g.metal).toHaveLength(26);
+    expect(g.matte).toHaveLength(16);
+    expect(g.gloss).toHaveLength(6);
     for (const b of g.metal) expect(b.finish).toBe('metal');
     for (const b of g.matte) expect(b.finish).toBe('matte');
     for (const b of g.gloss) expect(b.finish).toBe('gloss');
