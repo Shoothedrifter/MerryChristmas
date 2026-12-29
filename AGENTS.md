@@ -31,7 +31,9 @@ index.tsx / index.html / types.ts / metadata.json   React 入口、HTML 壳（Ta
 components/          页面、3D 组件和 DOM 组件（PascalCase .tsx，props interface 同文件）
 services/            前端逻辑：API 封装、自动保存、视觉服务、照片压缩、密钥存储、相框合成
 utils/               纯函数：数据模型与校验、路由、粒子 / 构图 / 相框几何……
-utils/treeStyles.ts  树风格注册表：classic 的四层数值（粒子 / 装饰 / 灯光 / 自发光），渲染层只读它      utils/ornamentModels.ts  装饰 GLB 的 key → 文件名
+utils/treeStyles.ts  树风格注册表：每个风格的四层数值（粒子 / 装饰 / 灯光 / 自发光），渲染层只读它      utils/ornamentModels.ts  装饰 GLB 的 key → 文件名
+utils/proceduralModels.ts  程序化挂件：key → 构建函数，归一化到最大边 1、原点在中心、正面 +Z
+utils/lightStrings.ts  灯串的粒子采样：贴粒子云表面绕树螺旋
 shaders/             GLSL 源码（.ts 里的模板字符串）
 styles/editor.css    编辑页专用样式，全部限定在 .editor-root 下
 server/              API 的全部逻辑 + 它的单测；本地 dev 和 Vercel Functions 共用
@@ -48,7 +50,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 | 树的数据字段和上限 | `utils/treeData.ts`（前端表单和服务端 PUT 共用一份 `validateTreeData`） |
 | 3D 舞台上的东西 | `components/Scene.tsx`、`components/TreeStage.tsx`（观看 / 编辑按 `variant` 分叉） |
 | 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交 |
-| 树的风格（颜色 / 配额 / 灯光 / 自发光） | `utils/treeStyles.ts`。加风格照设计 spec 的 §7.7（`docs/superpowers/specs/` 下）：注册表加一个四层填满的对象；用到新模型就走上一行 + `utils/ornamentModels.ts` 加一行 |
+| 树的风格（颜色 / 配额 / 灯光 / 自发光） | `utils/treeStyles.ts`。加风格照设计 spec 的 §7.7（`docs/superpowers/specs/` 下）：注册表加一个四层填满的对象；用到新模型就走上一行 + `utils/ornamentModels.ts` 加一行；加程序化挂件 → `proceduralModels.ts` 加一个构建函数 + `PROCEDURAL_MODELS` 一行（不用跑 `build-mobile-models.sh`） |
 | API 行为 | `server/handlers.ts` 的 `routeApi`（按路径 + 方法分发）；`api/*.ts` 不写逻辑 |
 | 相框 | 几何在 `utils/photoFrameStyle.ts`，3D 在 `components/PhotoFrames.tsx`，DOM 在 `components/FramedPhotoDom.tsx`，三处共用一份几何 |
 | 粒子 / 构图的数值 | `utils/particleConstants.ts`（GLSL 通过模板字符串引用，改一处 shader 跟着变）、`utils/framing.ts` |
