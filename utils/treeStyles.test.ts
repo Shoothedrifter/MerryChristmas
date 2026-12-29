@@ -29,7 +29,7 @@ describe('注册表完整性', () => {
         s.glow.spiral, ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
       ];
       for (const h of hexes) expect(h).toMatch(HEX);
-      for (const b of s.ornaments.balls) expect(['metal', 'matte']).toContain(b.finish);
+      for (const b of s.ornaments.balls) expect(['metal', 'matte', 'gloss']).toContain(b.finish);
     });
     it('balls 各项 count 之和 = ballCount', () => {
       expect(s.ornaments.balls.reduce((sum, b) => sum + b.count, 0)).toBe(s.ornaments.ballCount);

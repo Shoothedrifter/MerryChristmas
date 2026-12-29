@@ -243,6 +243,14 @@ export function generateOrnamentBalls(
   return out;
 }
 
+// 按 finish 分成三组给渲染层：每种 finish 一个 instancedMesh + 一种材质。组内顺序 = 生成顺序，不消耗随机数。
+// 不论该 finish 有没有球都返回键，渲染层按固定顺序遍历 BALL_FINISHES，表里少了某项也稳
+export function groupBallsByFinish(balls: readonly OrnamentBall[]): Record<BallFinish, OrnamentBall[]> {
+  const out: Record<BallFinish, OrnamentBall[]> = { metal: [], matte: [], gloss: [] };
+  for (const b of balls) out[b.finish].push(b);
+  return out;
+}
+
 // ─── 蝴蝶结 / 雪花 / 小雪人 ───
 // 挂在枝条更外侧（85%–100%），比球大，露在松枝表面。蝴蝶结和雪花用 GLB 模型（见 components/Ornaments.tsx）。
 // facing 是正面法线（枝条的径向 + 向上分量 tilt，归一化），roll 是绕法线的转角

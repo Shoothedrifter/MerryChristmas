@@ -10,7 +10,8 @@ export const TREE_STYLES = ['classic'] as const;
 export type TreeStyle = (typeof TREE_STYLES)[number];
 
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
-export type BallFinish = 'metal' | 'matte';
+/** metal：镜面金属（金 / 银）；matte：哑光漆面；gloss：高光釉面——介于两者之间，有一点反射但不透明成镜 */
+export type BallFinish = 'metal' | 'matte' | 'gloss';
 
 // 包装纸颜色变体：hex = null 用模型原色（酒红 / 香槟 / 红宝石），否则替换包装纸的 color，丝带和点缀不动；
 // key 是色系，叠放的小盒按它和底盒错开（酒红 / 红宝石同属 red，金黄 / 香槟同属 gold，只看 hex 会漏掉这两种撞色）

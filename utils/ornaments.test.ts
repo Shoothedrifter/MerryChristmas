@@ -5,7 +5,7 @@ import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from
 import {
   GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
   GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET,
-  TREE_BASE_Y, ballClearance, generateGifts, generateOrnamentBalls, generateTreeHangers,
+  TREE_BASE_Y, ballClearance, generateGifts, generateOrnamentBalls, generateTreeHangers, groupBallsByFinish,
   hangerRotation, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
@@ -245,6 +245,18 @@ describe('generateOrnamentBalls 的尺寸分级和避让距离', () => {
       const out = generateOrnamentBalls(random, occupied, sized, 16, [0.14, 0.24]);
       for (const b of out) for (const p of occupied) expect(dist(b.position, p)).toBeGreaterThanOrEqual(0.99 - 1e-9);
     }
+  });
+});
+
+describe('groupBallsByFinish', () => {
+  it('三组之和 = 输入长度、各组只含自己的 finish、空输入返回三组空数组', () => {
+    const out = generateOrnamentBalls(createSeededRandom(1));
+    const g = groupBallsByFinish(out);
+    expect(g.metal.length + g.matte.length + g.gloss.length).toBe(out.length);
+    for (const b of g.metal) expect(b.finish).toBe('metal');
+    for (const b of g.matte) expect(b.finish).toBe('matte');
+    for (const b of g.gloss) expect(b.finish).toBe('gloss');
+    expect(groupBallsByFinish([])).toEqual({ metal: [], matte: [], gloss: [] });
   });
 });
 

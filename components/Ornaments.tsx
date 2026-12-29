@@ -8,6 +8,7 @@ import {
   generateGifts,
   generateOrnamentBalls,
   generateTreeHangers,
+  groupBallsByFinish,
   hangerRotation,
   scatterPose,
   type Gift,
@@ -15,7 +16,7 @@ import {
   type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
-import { CLASSIC, type OrnamentStyle } from '../utils/treeStyles';
+import { CLASSIC, type BallFinish, type OrnamentStyle } from '../utils/treeStyles';
 import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
 
 interface OrnamentsProps {
@@ -125,12 +126,26 @@ const recolorGiftPaper = (material: THREE.Material, color: string): THREE.Materi
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
 const GIFT_SCATTER: ScatterOptions = { up: GIFT_SCATTER_UP, drift: 0 };
 
+// 装饰球按 finish 分组渲染：每种 finish 一个 instancedMesh + 一种材质。顺序固定，和 groupBallsByFinish 的键一致
+const BALL_FINISHES: readonly BallFinish[] = ['metal', 'matte', 'gloss'];
+// 金属球的 roughness 不能太低：环境贴图只有几块面板，镜面反射会在球面上留下一块亮斑，远看像小碟子。
+// gloss 是高光釉面：有一点反射但不透明成镜，靠低 roughness + 中等 metalness 拿到一个紧凑的高光点
+const BALL_MATERIALS: Record<BallFinish, { roughness: number; metalness: number }> = {
+  metal: { roughness: 0.28, metalness: 0.9 },
+  matte: { roughness: 0.5, metalness: 0.05 },
+  gloss: { roughness: 0.18, metalness: 0.4 },
+};
+
 // 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
 // hangers 表里每一类挂件一个模型。每个 GLB primitive 一个 instancedMesh，挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
 export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments }) => {
+  // 装饰球每种 finish 一个 instancedMesh。hook 不能放在 map 里，三个各调一次再收成按 finish 的表；
+  // 表每次渲染都是新对象，但它只在 effect / useFrame 里按 .current 读、不进依赖，没关系
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
   const matteBallRef = useRef<THREE.InstancedMesh>(null);
+  const glossBallRef = useRef<THREE.InstancedMesh>(null);
+  const ballRefs: Record<BallFinish, React.RefObject<THREE.InstancedMesh | null>> = { metal: metalBallRef, matte: matteBallRef, gloss: glossBallRef };
   // GLB 模型的 primitive 各一个 instancedMesh，数量由模型决定，用数组接 ref；礼物再按（模型, 颜色变体）分一组、挂件按表的索引分一组。
   // 表的形状会随风格变、useRef 的初始值只在首帧有效，所以都从空数组起、在 ref 回调里按需建
   const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>([]);
@@ -174,27 +189,23 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     [ornaments, modelParts],
   );
   // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
-  const { metalBalls, matteBalls, hangerGroups } = useMemo(() => {
+  const { ballsByFinish, hangerGroups } = useMemo(() => {
     const hangerGroups = generateTreeHangers(random, ornaments.hangers);
     const occupied = hangerGroups.flat().map((h) => h.position);
     const all = generateOrnamentBalls(random, [...occupied, ...avoid], ornaments.balls, ornaments.ballCount, ornaments.ballRadius);
-    return {
-      hangerGroups,
-      metalBalls: all.filter((b) => b.finish === 'metal'),
-      matteBalls: all.filter((b) => b.finish === 'matte'),
-    };
+    return { hangerGroups, ballsByFinish: groupBallsByFinish(all) };
   }, [random, avoid, ornaments]);
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
     const paint = (mesh: THREE.InstancedMesh | null, list: { hex: string }[]) =>
       list.forEach((b, i) => mesh?.setColorAt(i, new THREE.Color(b.hex)));
-    paint(metalBallRef.current, metalBalls);
-    paint(matteBallRef.current, matteBalls);
-    for (const ref of [metalBallRef, matteBallRef]) {
-      if (ref.current?.instanceColor) ref.current.instanceColor.needsUpdate = true;
+    for (const f of BALL_FINISHES) {
+      paint(ballRefs[f].current, ballsByFinish[f]);
+      if (ballRefs[f].current?.instanceColor) ballRefs[f].current.instanceColor.needsUpdate = true;
     }
-  }, [metalBalls, matteBalls]);
+    // 依赖只有 ballsByFinish：ballRefs 是 ref 容器，里面的 ref 对象稳定，按 .current 读不需要进依赖
+  }, [ballsByFinish]);
 
   // 写矩阵用的临时对象，避免每帧分配
   const scratch = useMemo(() => ({
@@ -247,8 +258,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         write([mesh], i, b.position);
       });
     };
-    writeBalls(metalBallRef.current, metalBalls);
-    writeBalls(matteBallRef.current, matteBalls);
+    for (const f of BALL_FINISHES) writeBalls(ballRefs[f].current, ballsByFinish[f]);
     // 挂件：正面转到 facing、local Y 朝上（见 hangerRotation）；共享矩阵的几种几何一起写
     const writeHangers = (meshes: (THREE.InstancedMesh | null)[], list: TreeHanger[]) => {
       list.forEach((h, i) => {
@@ -259,7 +269,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     };
     hangerGroups.forEach((list, i) => writeHangers(hangerRefs.current[i] ?? [], list));
     const modelMeshes = [...giftRefs.current.flat(2), ...hangerRefs.current.flat()];
-    for (const mesh of [metalBallRef.current, matteBallRef.current, ...modelMeshes]) {
+    for (const mesh of [...BALL_FINISHES.map((f) => ballRefs[f].current), ...modelMeshes]) {
       if (mesh) mesh.instanceMatrix.needsUpdate = true;
     }
   });
@@ -284,16 +294,14 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
           )),
         ),
       )}
-      {/* 装饰球：单位球，半径靠实例缩放；金属和哑光分两个材质。
-          金属球 roughness 不能太低：环境贴图只有几块面板，镜面反射会在球面上留下一块亮斑，远看像小碟子 */}
-      <instancedMesh ref={metalBallRef} args={[undefined, undefined, metalBalls.length]}>
-        <sphereGeometry args={[1, 16, 16]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.28} metalness={0.9} />
-      </instancedMesh>
-      <instancedMesh ref={matteBallRef} args={[undefined, undefined, matteBalls.length]}>
-        <sphereGeometry args={[1, 16, 16]} />
-        <meshStandardMaterial color="#ffffff" roughness={0.5} metalness={0.05} />
-      </instancedMesh>
+      {/* 装饰球：单位球，半径靠实例缩放；按 finish 分组，一组一个材质（见 BALL_MATERIALS）。
+          某个 finish 没有球时实例数 0，three 会跳过不画 */}
+      {BALL_FINISHES.map((f) => (
+        <instancedMesh key={`ball-${f}`} ref={ballRefs[f]} args={[undefined, undefined, ballsByFinish[f].length]}>
+          <sphereGeometry args={[1, 16, 16]} />
+          <meshStandardMaterial color="#ffffff" {...BALL_MATERIALS[f]} />
+        </instancedMesh>
+      ))}
       {/* 枝上挂件：hangers 表里每一类一个模型（雪人加载后归一化到 0.95 高），GLB 的每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
       {ornaments.hangers.map((h, i) =>
         modelParts[h.model]?.map((part, j) => (
