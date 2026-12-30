@@ -259,12 +259,12 @@ describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板', () => {
       [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
     ]);
   });
-  it('挂件：丝绒大结 6 / 珍珠雪花 13 / 透明小结 9 / 镜球 8，顺序 = 摆放顺序', () => {
+  it('挂件：丝绒大结 6 / 珍珠雪花 11 / 透明小结 9 / 镜球 7，顺序 = 摆放顺序（kit 的 13 / 8 按 5000 种子统计减过，见 treeStyles.ts）', () => {
     expect(s.ornaments.hangers).toEqual([
       { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
-      { model: 'pearl_snow', count: 13, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
+      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
       { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
-      { model: 'mirror_peony', count: 8, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
     ]);
   });
   it('灯光：近黑梅紫背景、粉 / 冰蓝 / 暖白三种面板、地板全模糊', () => {

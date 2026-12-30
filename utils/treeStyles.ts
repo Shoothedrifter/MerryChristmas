@@ -372,12 +372,14 @@ export const PINK_VELVET: TreeStyleDefinition = {
       [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
     ],
     // 顺序 = 摆放顺序：丝绒大结最先摆、最大、略朝上、小幅度俯仰（原型给大结固定了 6 个位置，这里靠先摆占位）；珍珠雪花最多；
-    // 透明小结第三；镜球是立体物 tilt 0、几乎不转。36 个挂件是四个风格里最多的，最小中心距刚好贴 1.1（spec §3）
+    // 透明小结第三；镜球是立体物 tilt 0、几乎不转。kit 给的是雪花 13 / 镜球 8（共 36，四个风格里最多），但 5000 个种子里有 0.2% 的树
+    // 两件挂件中心距 < 1.1、7 对严重叠放（最小 0.049）——sampleClearBranchSpot 的 16 次重采样只是尽力而为，撞上就是撞上；
+    // 雪花减 2、镜球减 1 后降到 0.02%、0 严重（只减其中一个都不够），按 spec §3 的"挤了就减"
     hangers: [
       { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
-      { model: 'pearl_snow', count: 13, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
+      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
       { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
-      { model: 'mirror_peony', count: 8, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
     ],
   },
   lighting: {
