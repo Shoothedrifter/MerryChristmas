@@ -155,10 +155,12 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
 
       {/* 环境贴图：由几块自发光面板程序化生成，不依赖外部 HDR 文件。
           银星、丝带、金球这些高 metalness 材质全靠它才有反射。
-          贴图是在原点捕获的，所以面板的位置决定了它在贴图里的仰角：
-          全部放在仰角 50° 以上（相机最高时地面映到的仰角不超过 43°），
-          这样接近镜面的地面不会把面板原样映出来，保持原来的纯黑，
-          而球体的法线朝向四面八方，照样能反射到它们 */}
+          贴图是在原点捕获的，所以面板的位置决定了它在贴图里的仰角。
+          classic / Gatsby / Ocean 的面板全放在仰角 50° 以上（相机最高时地面映到的仰角不超过 43°），
+          当初是不让接近镜面的地面把面板原样映出来、保持纯黑；现在地板材质 envMapIntensity 为 0、
+          不吃环境贴图，这条约束只剩历史意义。Pink Velvet 的四块矩形面板故意放低到 y 3（仰角 ≈ 23°）：
+          它的镜球是纯金属，面板全在头顶时只有朝上的棱面照得到、整颗黑球，降到树中部侧向棱面才吃得到颜色
+          （原因写在 treeStyles.ts 的 PINK_VELVET.lighting）；球体的法线朝向四面八方，照样能反射到面板 */}
       <Environment resolution={256} frames={1}>
         {/* classic 是一块顶灯（实心圆盘，朝下）+ 四周斜上方等强度对称的暖色面板；表在 treeStyles.ts 的 lighting.lightformers */}
         {lighting.lightformers.map((lf, i) => (

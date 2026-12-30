@@ -338,7 +338,8 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
 
 // Pink Velvet（原型 docs/differentTreeStyles/Pink_Velvet_Kit/，参考照片 pinkVelvet.jpg——面包店橱窗的真树）：
 // 墨绿带青的树身、雾粉闪点、粉色双股光带 + 冰蓝细灯（一起顶替参考图的银粉毛条）、粉白八角星、丝绒大结 / 珍珠雪花 / 透明小结 / 镜球。
-// 数值是 kit 的第一版（spec §7.3），浏览器里对着 Pink_Velvet.png 调；调了就同步改 treeStyles.test.ts 的字面值
+// 数值基于 kit 的第一版（spec §7.3）；浏览器里对着 Pink_Velvet.png 调过的只有 lighting.lightformers 四块矩形面板的高度（见那边的注释）。
+// 再调就同步改 treeStyles.test.ts 的字面值
 export const PINK_VELVET: TreeStyleDefinition = {
   id: 'pink_velvet',
   name: 'Pink Velvet',

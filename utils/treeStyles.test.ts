@@ -233,7 +233,7 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   });
 });
 
-describe('PINK_VELVET 的值 = spec §7.3 第一版', () => {
+describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板', () => {
   const s = PINK_VELVET;
   it('粒子：墨绿带青的树身、雾粉和粉白点缀、亮度比 classic 低一档', () => {
     expect(s.particles.palette).toEqual({ deepGreen: '#0D4946', green: '#389284', fillGreen: '#103F40', trunk: '#503444', gold: '#F9ACC9', warmWhite: '#FFF5F8' });
@@ -277,6 +277,7 @@ describe('PINK_VELVET 的值 = spec §7.3 第一版', () => {
       point: { position: [-10, 10, -10], intensity: 420, color: '#B0DAFF' },
       lightformers: [
         { form: 'circle', intensity: 3, color: '#FFF7F5', position: [0, 12, 0], scale: 20 },
+        // 四块矩形面板的 y 3 不等于 §7.3 的 12：镜球实测是黑球，面板放低侧向棱面才吃得到颜色（见 treeStyles.ts）
         { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 3, -7], scale: [8, 3, 1] },
         { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 3, 0], scale: [8, 3, 1] },
         { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 3, 0], scale: [8, 3, 1] },
