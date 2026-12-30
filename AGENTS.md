@@ -49,7 +49,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 | 页面路由、观看 / 编辑的判定 | `utils/treeRoute.ts`（`parseRoute`、`resolveTreePageAccess`）→ `App.tsx` → `components/TreePage.tsx` |
 | 树的数据字段和上限 | `utils/treeData.ts`（前端表单和服务端 PUT 共用一份 `validateTreeData`） |
 | 3D 舞台上的东西 | `components/Scene.tsx`、`components/TreeStage.tsx`（观看 / 编辑按 `variant` 分叉） |
-| 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交。脚本里有跳过名单：kit 自带 mobile 版的模型（Pink Velvet 的四个挂件）不重建——镜球 simplify 减不动会让测试红、另三个会被静默换成减面版 |
+| 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交。脚本里有跳过名单：产品方给的素材包自带 mobile 版的模型（Pink Velvet 的四个挂件，素材包在 `docs/differentTreeStyles/Pink_Velvet_Kit/`）不重建——镜球 simplify 减不动会让测试红、另三个会被静默换成减面版 |
 | 树的风格（颜色 / 配额 / 灯光 / 自发光） | `utils/treeStyles.ts`。加风格照设计 spec 的 §7.7（`docs/superpowers/specs/` 下）：注册表加一个四层填满的对象；用到新模型就走上一行 + `utils/ornamentModels.ts` 加一行；加程序化挂件 → `proceduralModels.ts` 加一个构建函数 + `PROCEDURAL_MODELS` 一行（不用跑 `build-mobile-models.sh`） |
 | API 行为 | `server/handlers.ts` 的 `routeApi`（按路径 + 方法分发）；`api/*.ts` 不写逻辑 |
 | 相框 | 几何在 `utils/photoFrameStyle.ts`，3D 在 `components/PhotoFrames.tsx`，DOM 在 `components/FramedPhotoDom.tsx`，三处共用一份几何 |

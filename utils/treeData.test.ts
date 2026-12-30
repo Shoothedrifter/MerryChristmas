@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FRAME_ID_PATTERN, FRAME_STYLES, TREE_ID_PATTERN, generateFrameId, isFrameStyle, isPhotoUrlOf, toPublicTree, validateTreeData, type StoredTree } from './treeData';
+import { TREE_STYLES } from './treeStyles';
 
 const ID = 'AbCdEfGhIjKl';
 const photo = (treeId: string, frameId: string) => `https://store123.public.blob.vercel-storage.com/photos/${treeId}/${frameId}.jpg`;
@@ -113,8 +114,9 @@ describe('FRAME_STYLES / isFrameStyle', () => {
 });
 
 describe('style 字段', () => {
-  it('合法的 style 保留', () => {
-    expect(validateTreeData({ ...valid(), style: 'classic' })?.style).toBe('classic');
+  // 注册表里每个风格都得过：只拿 classic 当样例的话，加风格时 isTreeStyle 漏接了这里不会红
+  it.each(TREE_STYLES)('合法的 style %s 保留', (style) => {
+    expect(validateTreeData({ ...valid(), style })?.style).toBe(style);
   });
   it('非法的 style 只丢字段，树照旧合法', () => {
     const tree = validateTreeData({ ...valid(), style: 'nope' });
