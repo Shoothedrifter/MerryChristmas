@@ -6,7 +6,7 @@
 import type { OrnamentModel } from './ornamentModels';
 
 /** 注册表；顺序 = 面板下拉的顺序。加风格：这里加 id、TREE_STYLE_NAMES 加显示名、TREE_STYLE_DEFS 加完整对象（四层显式填满） */
-export const TREE_STYLES = ['classic', 'golden_gatsby', 'blue_ocean'] as const;
+export const TREE_STYLES = ['classic', 'golden_gatsby', 'blue_ocean', 'pink_velvet'] as const;
 export type TreeStyle = (typeof TREE_STYLES)[number];
 
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
@@ -140,7 +140,7 @@ export function isTreeStyle(v: unknown): v is TreeStyle {
 }
 
 /** 面板 <option> 的显示名 */
-export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby', blue_ocean: 'Blue Ocean' };
+export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby', blue_ocean: 'Blue Ocean', pink_velvet: 'Pink Velvet' };
 
 export const CLASSIC: TreeStyleDefinition = {
   id: 'classic',
@@ -336,7 +336,77 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
   },
 };
 
-export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC, golden_gatsby: GOLDEN_GATSBY, blue_ocean: BLUE_OCEAN };
+// Pink Velvet（原型 docs/differentTreeStyles/Pink_Velvet_Kit/，参考照片 pinkVelvet.jpg——面包店橱窗的真树）：
+// 墨绿带青的树身、雾粉闪点、粉色双股光带 + 冰蓝细灯（一起顶替参考图的银粉毛条）、粉白八角星、丝绒大结 / 珍珠雪花 / 透明小结 / 镜球。
+// 数值是 kit 的第一版（spec §7.3），浏览器里对着 Pink_Velvet.png 调；调了就同步改 treeStyles.test.ts 的字面值
+export const PINK_VELVET: TreeStyleDefinition = {
+  id: 'pink_velvet',
+  name: 'Pink Velvet',
+  particles: {
+    // 三个"绿"key 是墨绿带青的三个层次（比 classic / Gatsby 偏青：渲染图树心那道青光）；两个"点缀"key 是雾粉（gold）和粉白（warmWhite）；树干梅棕
+    palette: { deepGreen: '#0D4946', green: '#389284', fillGreen: '#103F40', trunk: '#503444', gold: '#F9ACC9', warmWhite: '#FFF5F8' },
+    // 粉白闪点比 classic 密（起点更低），六成雾粉四成粉白
+    sparkle: { from: 0.09, to: 0.39, goldShare: 0.61 },
+    greenShare: 0.78,
+    // 亮度比 classic（0.6–1.4）低一档：粉白闪点加性混合叠在青绿树身上不压会糊成粉白团
+    brightness: { min: 0.48, max: 1.18, trunk: 0.52 },
+  },
+  ornaments: {
+    ballCount: 48,
+    // 默认小球比 classic 略小，衬托大粉缎球
+    ballRadius: [0.15, 0.26],
+    balls: [
+      // 大粉缎球（参考图的玫瑰金缎球）；上限 0.34 比 Ocean 的大球（0.42）小——球之间没有避让
+      { finish: 'matte', hex: '#E599AD', count: 14, size: [0.24, 0.34] },
+      { finish: 'gloss', hex: '#FFD9E4', count: 11 },
+      { finish: 'metal', hex: '#E6EEFF', count: 10, size: [0.12, 0.21] },
+      { finish: 'gloss', hex: '#B74A71', count: 7, size: [0.19, 0.26] },
+      { finish: 'metal', hex: '#BDAEDA', count: 6, size: [0.13, 0.18] },
+    ],
+    // 莓粉 / 象牙白 / 柔粉 / 墨青四种包装纸（渲染图粉 / 白 / 青盒子）。hex 没有一个是模型原色，key 按明暗映射：
+    // 莓粉 → red、柔粉 → gold、墨青 → green、象牙 → ivory；叠放的小盒按"key ≠ 底盒 key"挑变体，同一种纸是同一个 key 才不会被叠在一起
+    gifts: [
+      [{ key: 'red', hex: '#B04167' }, { key: 'ivory', hex: '#FFF1EF' }, { key: 'gold', hex: '#E7A4B7' }, { key: 'green', hex: '#194445' }],
+      [{ key: 'gold', hex: '#E7A4B7' }, { key: 'red', hex: '#B04167' }, { key: 'ivory', hex: '#FFF1EF' }],
+      [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
+    ],
+    // 顺序 = 摆放顺序：丝绒大结最先摆、最大、略朝上、小幅度俯仰（原型给大结固定了 6 个位置，这里靠先摆占位）；珍珠雪花最多；
+    // 透明小结第三；镜球是立体物 tilt 0、几乎不转。36 个挂件是四个风格里最多的，最小中心距刚好贴 1.1（spec §3）
+    hangers: [
+      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
+      { model: 'pearl_snow', count: 13, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
+      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
+      { model: 'mirror_peony', count: 8, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+    ],
+  },
+  lighting: {
+    // 近黑的梅紫背景；粉 / 冰蓝 / 暖白三种面板——镜球（metal 0.89）和银球靠它们反射出粉蓝白的分块
+    background: '#09060E', floor: '#100912',
+    // patch 没给这项。渲染图的地板是树底一团漫射粉晕、没有树形倒影 → Ocean 同款全模糊（spec §4.4）：
+    // classic 的 1/400、1/100 会把粉光带和冰蓝细灯的倒影拉成清晰条纹
+    floorReflection: { blur: [60, 60], mixStrength: 100, metalness: 0, depthScale: 0 },
+    ambient: { intensity: 0.47, color: '#FFE5EF' },
+    spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 820, color: '#FFF2F4' },
+    point: { position: [-10, 10, -10], intensity: 420, color: '#B0DAFF' },
+    lightformers: [
+      { form: 'circle', intensity: 3, color: '#FFF7F5', position: [0, 12, 0], scale: 20 },
+      { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 12, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 12, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 12, 7], scale: [8, 3, 1] },
+    ],
+  },
+  glow: {
+    // 粉色双股光带（SPIRAL_COUNT = 2 本来就是双股）、粉白 / 淡蓝星尘、粉白八角星
+    spiral: '#FFBED9',
+    starDust: ['#FFE4F1', '#ABD7FA'],
+    topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38 },
+    // 冰蓝细灯——参考图的银粉毛条由它和光带一起呈现。比 Gatsby 的 500 少、亮度低一档，不盖过粒子
+    lights: { color: '#DCEEFF', count: 360, turns: 7, brightness: [0.46, 0.83], size: 5 },
+  },
+};
+
+export const TREE_STYLE_DEFS: Record<TreeStyle, TreeStyleDefinition> = { classic: CLASSIC, golden_gatsby: GOLDEN_GATSBY, blue_ocean: BLUE_OCEAN, pink_velvet: PINK_VELVET };
 
 /** 树数据里的 style（可能 undefined / 非法）→ 风格定义；一律回退 classic。返回注册表里的同一个对象，useMemo 依赖它不会误触发 */
 export function resolveTreeStyle(id: TreeStyle | undefined): TreeStyleDefinition {

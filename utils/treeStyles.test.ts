@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, PINK_VELVET, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
 import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
 import { PROCEDURAL_MODELS } from './proceduralModels';
 
@@ -233,8 +233,69 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   });
 });
 
+describe('PINK_VELVET 的值 = spec §7.3 第一版', () => {
+  const s = PINK_VELVET;
+  it('粒子：墨绿带青的树身、雾粉和粉白点缀、亮度比 classic 低一档', () => {
+    expect(s.particles.palette).toEqual({ deepGreen: '#0D4946', green: '#389284', fillGreen: '#103F40', trunk: '#503444', gold: '#F9ACC9', warmWhite: '#FFF5F8' });
+    expect(s.particles.sparkle).toEqual({ from: 0.09, to: 0.39, goldShare: 0.61 });
+    expect(s.particles.greenShare).toBe(0.78);
+    expect(s.particles.brightness).toEqual({ min: 0.48, max: 1.18, trunk: 0.52 });
+  });
+  it('球：48 个，大粉缎球明显比小银球大，另有粉白 / 莓粉釉面和淡紫小银球', () => {
+    expect(s.ornaments.ballCount).toBe(48);
+    expect(s.ornaments.ballRadius).toEqual([0.15, 0.26]);
+    expect(s.ornaments.balls).toEqual([
+      { finish: 'matte', hex: '#E599AD', count: 14, size: [0.24, 0.34] },
+      { finish: 'gloss', hex: '#FFD9E4', count: 11 },
+      { finish: 'metal', hex: '#E6EEFF', count: 10, size: [0.12, 0.21] },
+      { finish: 'gloss', hex: '#B74A71', count: 7, size: [0.19, 0.26] },
+      { finish: 'metal', hex: '#BDAEDA', count: 6, size: [0.13, 0.18] },
+    ]);
+  });
+  it('礼物：莓粉 / 象牙白 / 柔粉 / 墨青包装，key 按明暗映射让叠放错开', () => {
+    expect(s.ornaments.gifts).toEqual([
+      [{ key: 'red', hex: '#B04167' }, { key: 'ivory', hex: '#FFF1EF' }, { key: 'gold', hex: '#E7A4B7' }, { key: 'green', hex: '#194445' }],
+      [{ key: 'gold', hex: '#E7A4B7' }, { key: 'red', hex: '#B04167' }, { key: 'ivory', hex: '#FFF1EF' }],
+      [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
+    ]);
+  });
+  it('挂件：丝绒大结 6 / 珍珠雪花 13 / 透明小结 9 / 镜球 8，顺序 = 摆放顺序', () => {
+    expect(s.ornaments.hangers).toEqual([
+      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
+      { model: 'pearl_snow', count: 13, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
+      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
+      { model: 'mirror_peony', count: 8, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+    ]);
+  });
+  it('灯光：近黑梅紫背景、粉 / 冰蓝 / 暖白三种面板、地板全模糊', () => {
+    expect(s.lighting).toEqual({
+      background: '#09060E', floor: '#100912',
+      // patch 没给这项：渲染图的地板是树底一团漫射粉晕，用 Ocean 同款全模糊（spec §4.4）
+      floorReflection: { blur: [60, 60], mixStrength: 100, metalness: 0, depthScale: 0 },
+      ambient: { intensity: 0.47, color: '#FFE5EF' },
+      spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 820, color: '#FFF2F4' },
+      point: { position: [-10, 10, -10], intensity: 420, color: '#B0DAFF' },
+      lightformers: [
+        { form: 'circle', intensity: 3, color: '#FFF7F5', position: [0, 12, 0], scale: 20 },
+        { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 12, -7], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 12, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 12, 7], scale: [8, 3, 1] },
+      ],
+    });
+  });
+  it('自发光：粉色光带、粉白 / 淡蓝星尘、八角星、冰蓝细灯', () => {
+    expect(s.glow).toEqual({
+      spiral: '#FFBED9', starDust: ['#FFE4F1', '#ABD7FA'],
+      topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38 },
+      lights: { color: '#DCEEFF', count: 360, turns: 7, brightness: [0.46, 0.83], size: 5 },
+    });
+  });
+});
+
 it('TREE_STYLES 的顺序 = 面板下拉顺序', () => {
-  expect(TREE_STYLES).toEqual(['classic', 'golden_gatsby', 'blue_ocean']);
+  expect(TREE_STYLES).toEqual(['classic', 'golden_gatsby', 'blue_ocean', 'pink_velvet']);
+  expect(resolveTreeStyle('pink_velvet').name).toBe('Pink Velvet');
   expect(resolveTreeStyle('blue_ocean')).toBe(BLUE_OCEAN);
 });
 
@@ -242,6 +303,7 @@ describe('isTreeStyle / resolveTreeStyle', () => {
   it('只认注册表里的字符串', () => {
     expect(isTreeStyle('classic')).toBe(true);
     expect(isTreeStyle('golden_gatsby')).toBe(true);
+    expect(isTreeStyle('pink_velvet')).toBe(true);
     expect(isTreeStyle('nope')).toBe(false);
     expect(isTreeStyle(undefined)).toBe(false);
     expect(isTreeStyle(1)).toBe(false);
