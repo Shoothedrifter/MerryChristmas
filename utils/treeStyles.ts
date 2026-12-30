@@ -82,10 +82,32 @@ export interface LightformerSpec {
   scale: number | [number, number, number];
 }
 
+/** 地板倒影（components/Scene.tsx 的 ReflectiveFloorMaterial 只读这里） */
+export interface FloorReflectionStyle {
+  /** drei MeshReflectorMaterial 的 blur：数值越小越模糊。是模糊采样在倒影纹理里的步长倒数，不是像素 */
+  blur: [number, number];
+  /** 倒影乘进地板反照率的倍率。drei 的倒影是乘在反照率上的，不放大几十到几百倍就看不见 */
+  mixStrength: number;
+  /**
+   * 地板的 metalness。drei 把倒影乘进 diffuseColor 发生在 three 算 specularColor 之前，
+   * 所以 metalness > 0 时无上界的 HDR 倒影会按比例漏进镜面 F0；three r181 的 BRDF_GGX_Multiscatter
+   * 分母 1 − Ems_V·Ems_L·Favg² 会在 Favg 稍大于 1 时被推过零——深蓝地板上的亮蓝倒影就会沿树轮廓出 ±∞ 描边。
+   * 倒影很亮的风格要填 0，让倒影只走漫反射
+   */
+  metalness: number;
+  /**
+   * drei MeshReflectorMaterial 的 depthScale：> 0 开启"离地板近的物体倒影清晰、远的模糊"（drei 默认 0，classic 一直是 1.2）。
+   * 虚拟相机的 near 面被换成地板平面（oblique clip），地板附近的礼物 / 球深度值很小，BlurPass 对它们几乎不偏移采样，
+   * blur 再大也会留成方块；粒子不写深度才会被糊掉。要整片光晕的风格填 0，所有东西走同一种模糊
+   */
+  depthScale: number;
+}
+
 /** 舞台的灯光和背景 */
 export interface LightingStyle {
   background: string;
   floor: string;
+  floorReflection: FloorReflectionStyle;
   ambient: { intensity: number; color: string };
   spot: { position: [number, number, number]; angle: number; penumbra: number; intensity: number; color: string };
   point: { position: [number, number, number]; intensity: number; color: string };
@@ -158,6 +180,8 @@ export const CLASSIC: TreeStyleDefinition = {
     // Scene.tsx 的 <color attach="background">、地板、三盏灯、Environment 里的 Lightformer
     background: '#010101',
     floor: '#050505',
+    // 近乎黑的暖色地板，倒影值很小够不着 multiscatter 的极点，保留原来带一点镜面感的参数
+    floorReflection: { blur: [400, 100], mixStrength: 400, metalness: 0.5, depthScale: 1.2 },
     ambient: { intensity: 0.4, color: '#ffeebb' },
     spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#ffddaa' },
     point: { position: [-10, 10, -10], intensity: 400, color: '#ffcc88' },
@@ -216,6 +240,7 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
     // 深棕黑背景；全暖金 / 琥珀的 Lightformer 让金属球反射出金色
     background: '#080502',
     floor: '#0B0703',
+    floorReflection: { blur: [400, 100], mixStrength: 400, metalness: 0.5, depthScale: 1.2 },
     ambient: { intensity: 0.45, color: '#FFD9A8' },
     spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 850, color: '#FFCC88' },
     point: { position: [-10, 10, -10], intensity: 400, color: '#FF9944' },
@@ -288,6 +313,10 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
     // 深海军蓝背景；冷白 / 淡蓝的光让雪白树身保持冷色、银球反射出蓝
     background: '#020618',
     floor: '#030A1C',
+    // 地板上只要一团光晕、不要树形：模糊步长从 1/400、1/100 放大到 1/60，树的轮廓化开；depthScale 0 让礼物盒的倒影也一起糊掉
+    //（见 FloorReflectionStyle.depthScale）；metalness 0 切断倒影漏进镜面 F0 的路（见 FloorReflectionStyle.metalness）。
+    // mixStrength 100：关掉深度加权后 drei 不再把模糊倒影乘 0.25，和 classic 的 400 对应到同一档地板亮度
+    floorReflection: { blur: [60, 60], mixStrength: 100, metalness: 0, depthScale: 0 },
     ambient: { intensity: 0.4, color: '#BBDDFF' },
     spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#DDEEFF' },
     point: { position: [-10, 10, -10], intensity: 400, color: '#88BBFF' },

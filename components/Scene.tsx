@@ -21,7 +21,7 @@ import { createSeededRandom } from '../utils/seededRandom';
 import { generateFrameSlots } from '../utils/frameSlots';
 import { selectSceneQuality } from '../utils/sceneQuality';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
-import { CLASSIC, type TreeStyleDefinition } from '../utils/treeStyles';
+import { CLASSIC, type FloorReflectionStyle, type TreeStyleDefinition } from '../utils/treeStyles';
 import { generateLightStringParticles, lightStringPalette } from '../utils/lightStrings';
 import * as THREE from 'three';
 
@@ -74,22 +74,22 @@ const ExpansionDriver: React.FC<SceneProps> = ({ sharedState }) => {
 // three r163 起，材质直接吃 scene.environment 时 material.envMapIntensity 会被 scene.environmentIntensity 覆盖
 //（WebGLRenderer.setProgram 每帧重设），想让地板不吃环境光只能显式把同一张 envMap 绑到材质上再把强度归零——
 // 否则 roughness=1 的地板会把 Environment 里的暖色 Lightformer 面板平均成一片棕色。
+// 倒影的模糊 / 倍率 / metalness / 深度加权都在风格注册表的 lighting.floorReflection 里（经典值和注释见 utils/treeStyles.ts）。
 // Environment 在 useLayoutEffect 里写入 scene.environment，本组件在 JSX 里排在它后面，挂载时就读得到。
-// mixStrength=400：drei 的倒影是乘在反照率上的（#050505 ≈ 0.0015），不放大几百倍就看不见。
-const ReflectiveFloorMaterial: React.FC<{ color: string }> = ({ color }) => {
+const ReflectiveFloorMaterial: React.FC<{ color: string; reflection: FloorReflectionStyle }> = ({ color, reflection }) => {
   const scene = useThree((state) => state.scene);
   const [envMap, setEnvMap] = useState<THREE.Texture | null>(null);
   useLayoutEffect(() => { setEnvMap(scene.environment); }, [scene]);
   return (
     <MeshReflectorMaterial
-      blur={[400, 100]}
+      blur={reflection.blur}
       resolution={512}
       mixBlur={1}
-      mixStrength={400}
+      mixStrength={reflection.mixStrength}
       roughness={1}
-      depthScale={1.2}
+      depthScale={reflection.depthScale}
       color={color}
-      metalness={0.5}
+      metalness={reflection.metalness}
       envMap={envMap}
       envMapIntensity={0}
     />
@@ -169,7 +169,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       {/* 反射材质排在 Environment 后面；低档用哑光材质省去每帧场景重绘和模糊。 */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -9, 0]}>
         <planeGeometry args={[100, 100]} />
-        {quality.reflectiveFloor ? <ReflectiveFloorMaterial color={lighting.floor} /> : <meshBasicMaterial color={lighting.floor} />}
+        {quality.reflectiveFloor ? <ReflectiveFloorMaterial color={lighting.floor} reflection={lighting.floorReflection} /> : <meshBasicMaterial color={lighting.floor} />}
       </mesh>
 
       {/* 树顶星、粒子和光带共用辉光层；手机缩短模糊链，再统一做 ACES 色调映射。 */}

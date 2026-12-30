@@ -111,6 +111,8 @@ describe('CLASSIC 的值 = 改前代码里的常量', () => {
       { form: 'rect', intensity: 2, color: '#ffcc88', position: [-7, 12, 0], scale: [8, 3, 1] },
       { form: 'rect', intensity: 2, color: '#ffeebb', position: [0, 12, 7], scale: [8, 3, 1] },
     ]);
+    // 地板倒影的参数 = 改前 Scene.tsx 里 ReflectiveFloorMaterial 的硬编码值
+    expect(CLASSIC.lighting.floorReflection).toEqual({ blur: [400, 100], mixStrength: 400, metalness: 0.5, depthScale: 1.2 });
   });
   it('自发光：光带 #f2c879、星尘暖白→淡金、树顶星金 / 橙 / 金', () => {
     expect(CLASSIC.glow).toEqual({ spiral: '#f2c879', starDust: ['#fff4e0', '#f2c879'], topStar: { color: '#FFD700', emissive: '#FFAA00', light: '#FFD700' } });
@@ -145,6 +147,7 @@ describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
   it('灯光：深棕黑背景、全暖金 / 琥珀', () => {
     expect(s.lighting).toEqual({
       background: '#080502', floor: '#0B0703',
+      floorReflection: { blur: [400, 100], mixStrength: 400, metalness: 0.5, depthScale: 1.2 },
       ambient: { intensity: 0.45, color: '#FFD9A8' },
       spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 850, color: '#FFCC88' },
       point: { position: [-10, 10, -10], intensity: 400, color: '#FF9944' },
@@ -206,6 +209,10 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   it('灯光：深海军蓝背景、冷白 / 淡蓝', () => {
     expect(s.lighting).toEqual({
       background: '#020618', floor: '#030A1C',
+      // 地板倒影：模糊到看不出树形、只剩光晕；depthScale 0 关掉 drei 的"离地板近的物体倒影清晰"（礼物盒会留成方块）；
+      // metalness 0 让倒影不再漏进镜面 F0——three r181 的 BRDF_GGX_Multiscatter 分母 1 − Ems_V·Ems_L·Favg²
+      // 会被深蓝地板上的亮蓝倒影推过零，出 ±∞ 的描边
+      floorReflection: { blur: [60, 60], mixStrength: 100, metalness: 0, depthScale: 0 },
       ambient: { intensity: 0.4, color: '#BBDDFF' },
       spot: { position: [10, 20, 10], angle: 0.3, penumbra: 1, intensity: 800, color: '#DDEEFF' },
       point: { position: [-10, 10, -10], intensity: 400, color: '#88BBFF' },
