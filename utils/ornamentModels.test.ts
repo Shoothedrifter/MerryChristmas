@@ -25,6 +25,7 @@ describe('手机端的记忆树模型', () => {
     'bow_cranberry_satin.glb', 'snowflake_champagne.glb', 'snowman_vintage.glb',
     'gift_burgundy_stars.glb', 'gift_champagne_tall.glb', 'gift_ruby_wide.glb',
     'gatsby_pine.glb', 'gatsby_shell.glb', 'ocean_frost.glb', 'ocean_champagne.glb',
+    'velvet_bow.glb', 'blush_crystal.glb', 'pearl_snow.glb', 'mirror_peony.glb',
   ])('%s 保留各个材质部件与摆放范围，并减少下载与绘制开销', async (file) => {
     const original = await inspectModel(file);
     const mobile = await inspectModel('mobile/' + file);

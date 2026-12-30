@@ -29,7 +29,7 @@ interface OrnamentsProps {
   modelDirectory: string;
   /** 装饰的数量 / 配色 / 挂件表，默认 classic。要传注册表里的稳定引用（resolveTreeStyle 的返回值），每次渲染新建的对象会让布局每帧重算 */
   ornaments?: OrnamentStyle;
-  /** 编辑页传 true：七个挂件 GLB 全部预加载，切风格时新风格的挂件立刻在、不等下载；首页 / 观看页只加载当前风格 hangers 表用到的 */
+  /** 编辑页传 true：十一个挂件 GLB 全部预加载，切风格时新风格的挂件立刻在、不等下载；首页 / 观看页只加载当前风格 hangers 表用到的 */
   preloadHangers?: boolean;
 }
 
@@ -158,7 +158,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const giftRefs = useRef<(THREE.InstancedMesh | null)[][][]>([]);
   const hangerRefs = useRef<(THREE.InstancedMesh | null)[][]>([]);
 
-  // hook 不能放在 map 里，十个模型各调一次。挂件 GLB 只在当前风格的 hangers 表用到时才加载——七个挂件模型没有哪个风格全用到，
+  // hook 不能放在 map 里，十四个模型各调一次。挂件 GLB 只在当前风格的 hangers 表用到时才加载——十一个挂件模型没有哪个风格全用到，
   // 首页（classic）和观看页不该为用不到的模型付下载；编辑页会切风格，全部预加载。变了的只有第三个参数，hook 的数量和顺序不变
   const wantsHanger = (model: OrnamentModel) => preloadHangers || ornaments.hangers.some((h) => h.model === model);
   const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift);
@@ -171,12 +171,18 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   const gatsbyShellParts = useModelParts(`${modelDirectory}/gatsby_shell.glb`, normalizeToUnit, wantsHanger('gatsby_shell'));
   const oceanFrostParts = useModelParts(`${modelDirectory}/ocean_frost.glb`, normalizeToUnit, wantsHanger('ocean_frost'));
   const oceanChampagneParts = useModelParts(`${modelDirectory}/ocean_champagne.glb`, normalizeToUnit, wantsHanger('ocean_champagne'));
+  // Pink Velvet 的四个挂件（丝绒大结 / 珍珠雪花 / 透明小结 / 镜球）：和冬季模型一样最长边 2、包围盒居中，归一化到最长边 1。
+  // 透明小结（alphaMode BLEND）不加特殊处理：GLTFLoader 对 BLEND 本来就设 transparent + depthWrite false（spec §4.3）
+  const velvetBowParts = useModelParts(`${modelDirectory}/velvet_bow.glb`, normalizeToUnit, wantsHanger('velvet_bow'));
+  const pearlSnowParts = useModelParts(`${modelDirectory}/pearl_snow.glb`, normalizeToUnit, wantsHanger('pearl_snow'));
+  const blushCrystalParts = useModelParts(`${modelDirectory}/blush_crystal.glb`, normalizeToUnit, wantsHanger('blush_crystal'));
+  const mirrorPeonyParts = useModelParts(`${modelDirectory}/mirror_peony.glb`, normalizeToUnit, wantsHanger('mirror_peony'));
   // 程序化模型当场构建、模块级缓存，不经过 useModelParts；依赖空数组只算一次
   const proceduralParts = useMemo(
     () => Object.fromEntries(Object.entries(PROCEDURAL_MODELS).map(([k, build]) => [k, build()])) as Record<keyof typeof PROCEDURAL_MODELS, ModelPart[]>,
     [],
   );
-  // 十个 GLB hook 的结果 + 程序化表收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
+  // 十四个 GLB hook 的结果 + 程序化表收成按模型名的表，渲染层按风格表里的 model 取；用 useMemo 让引用在模型加载完后稳定（giftVariantParts 依赖它）
   const modelParts = useMemo<Record<OrnamentModel, ModelPart[] | null>>(
     () => ({
       gift_burgundy_stars: giftParts0,
@@ -189,9 +195,13 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       gatsby_shell: gatsbyShellParts,
       ocean_frost: oceanFrostParts,
       ocean_champagne: oceanChampagneParts,
+      velvet_bow: velvetBowParts,
+      pearl_snow: pearlSnowParts,
+      blush_crystal: blushCrystalParts,
+      mirror_peony: mirrorPeonyParts,
       ...proceduralParts,
     }),
-    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, gatsbyPineParts, gatsbyShellParts, oceanFrostParts, oceanChampagneParts, proceduralParts],
+    [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, gatsbyPineParts, gatsbyShellParts, oceanFrostParts, oceanChampagneParts, velvetBowParts, pearlSnowParts, blushCrystalParts, mirrorPeonyParts, proceduralParts],
   );
 
   const gifts = useMemo(() => generateGifts(random, ornaments.gifts), [random, ornaments]);
