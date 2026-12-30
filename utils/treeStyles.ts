@@ -380,7 +380,9 @@ export const PINK_VELVET: TreeStyleDefinition = {
     ],
   },
   lighting: {
-    // 近黑的梅紫背景；粉 / 冰蓝 / 暖白三种面板——镜球（metal 0.89）和银球靠它们反射出粉蓝白的分块
+    // 近黑的梅紫背景；粉 / 冰蓝 / 暖白三种面板——镜球（metal 0.89）和银球靠它们反射出粉蓝白的分块。
+    // 四块矩形面板比别的风格低（y 3 而不是 12）：都在树顶之上时，树中部的镜球只有朝上的棱面照得到，
+    // 侧面 / 下面的棱面反射的是黑背景，整颗成黑球（浏览器实测）；降到树中部的高度侧向棱面才吃得到颜色
     background: '#09060E', floor: '#100912',
     // patch 没给这项。渲染图的地板是树底一团漫射粉晕、没有树形倒影 → Ocean 同款全模糊（spec §4.4）：
     // classic 的 1/400、1/100 会把粉光带和冰蓝细灯的倒影拉成清晰条纹
@@ -390,10 +392,10 @@ export const PINK_VELVET: TreeStyleDefinition = {
     point: { position: [-10, 10, -10], intensity: 420, color: '#B0DAFF' },
     lightformers: [
       { form: 'circle', intensity: 3, color: '#FFF7F5', position: [0, 12, 0], scale: 20 },
-      { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 12, -7], scale: [8, 3, 1] },
-      { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 12, 0], scale: [8, 3, 1] },
-      { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 12, 0], scale: [8, 3, 1] },
-      { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 12, 7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 3, -7], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 3, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 3, 0], scale: [8, 3, 1] },
+      { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 3, 7], scale: [8, 3, 1] },
     ],
   },
   glow: {

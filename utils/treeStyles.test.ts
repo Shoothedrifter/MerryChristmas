@@ -277,10 +277,10 @@ describe('PINK_VELVET 的值 = spec §7.3 第一版', () => {
       point: { position: [-10, 10, -10], intensity: 420, color: '#B0DAFF' },
       lightformers: [
         { form: 'circle', intensity: 3, color: '#FFF7F5', position: [0, 12, 0], scale: 20 },
-        { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 12, -7], scale: [8, 3, 1] },
-        { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 12, 0], scale: [8, 3, 1] },
-        { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 12, 0], scale: [8, 3, 1] },
-        { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 12, 7], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#DBECFF', position: [0, 3, -7], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#FFACCB', position: [7, 3, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#B0DAFF', position: [-7, 3, 0], scale: [8, 3, 1] },
+        { form: 'rect', intensity: 2, color: '#FFF1E8', position: [0, 3, 7], scale: [8, 3, 1] },
       ],
     });
   });
