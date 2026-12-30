@@ -184,9 +184,10 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
   name: 'Golden Gatsby',
   particles: {
     // 三个"绿"key 在这里是深墨绿树身的三个层次：deepGreen 深墨绿、green 稍亮的墨绿、fillGreen 枝间空隙的最暗色；trunk 沿用棕色；
-    // 两个点缀 key：gold 金色闪点、warmWhite 暖白闪点（和灯串一起撑起"满树小灯"的观感）
-    palette: { deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFF4E0' },
-    // 比 classic 密的闪点（0.2 → 0.55），七成是暖白
+    // 两个点缀 key 都是金：gold 香槟金、warmWhite 金黄（key 名沿用，§6.5）——盖茨比是金黑的场面，树身闪点不要银白，
+    // 暖白的"满树小灯"观感由 glow.lights 的灯串单独扛
+    palette: { deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFD24A' },
+    // 比 classic 密的闪点（0.2 → 0.55），七成金黄、三成香槟金
     sparkle: { from: 0.2, to: 0.55, goldShare: 0.3 },
     greenShare: 0.7,
     // 树身压暗一点让金球突出
@@ -242,12 +243,13 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
   id: 'blue_ocean',
   name: 'Blue Ocean',
   particles: {
-    // key 名沿用不改（§6.5）：三个"绿"key 在这里是雪白的三个层次——green 雪白、deepGreen 雪影蓝灰、fillGreen 枝间更深的蓝灰；
+    // key 名沿用不改（§6.5）：三个"绿"key 在这里是蓝的三个层次——green 浅蓝（树身主色）、deepGreen 中蓝（雪影）、fillGreen 枝间更深的蓝；
+    // 第一版是雪白 + 雪影蓝灰，但 5 万个加法混合的粒子叠在雪白底色上还是糊成一团白，树形看不出蓝，所以整体往蓝推；
     // 两个"点缀"key 是宝蓝（gold）和冰白（warmWhite）；trunk 是深海军蓝的树干
-    palette: { deepGreen: '#8FA6C8', green: '#E8EEF5', fillGreen: '#6E86AD', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' },
+    palette: { deepGreen: '#6B8CCC', green: '#A8C6F2', fillGreen: '#4E6BA8', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' },
     // 点缀概率和 classic 一样，一半宝蓝一半冰白
     sparkle: { from: 0.1, to: 0.35, goldShare: 0.5 },
-    // 四成雪影：雪白的树身没有雪影就会糊成一团
+    // 四成中蓝雪影：单色树身没有明暗层次就会糊成一团
     greenShare: 0.4,
     // 亮度压到 classic 的一半左右：雪白底色叠上 5 万个加法混合的粒子，不压就是一团白光、看不出树形
     brightness: { min: 0.35, max: 0.9, trunk: 0.5 },

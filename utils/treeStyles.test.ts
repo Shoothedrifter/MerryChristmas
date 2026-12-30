@@ -119,8 +119,8 @@ describe('CLASSIC 的值 = 改前代码里的常量', () => {
 
 describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
   const s = GOLDEN_GATSBY;
-  it('粒子：深墨绿树身、密一点的暖白闪点、压暗', () => {
-    expect(s.particles.palette).toEqual({ deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFF4E0' });
+  it('粒子：深墨绿树身、密一点的金黄 / 香槟金闪点（不要银白）、压暗', () => {
+    expect(s.particles.palette).toEqual({ deepGreen: '#0A3D2C', green: '#145C40', fillGreen: '#072E22', trunk: '#4A3520', gold: '#F2C879', warmWhite: '#FFD24A' });
     expect(s.particles.sparkle).toEqual({ from: 0.2, to: 0.55, goldShare: 0.3 });
     expect(s.particles.greenShare).toBe(0.7);
     expect(s.particles.brightness).toEqual({ min: 0.55, max: 1.3, trunk: 0.6 });
@@ -168,8 +168,8 @@ describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
 
 describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   const s = BLUE_OCEAN;
-  it('粒子：雪白树身（green 60% / 雪影 40%）、蓝和冰白点缀、亮度压到 classic 一半', () => {
-    expect(s.particles.palette).toEqual({ deepGreen: '#8FA6C8', green: '#E8EEF5', fillGreen: '#6E86AD', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' });
+  it('粒子：偏蓝的树身（浅蓝 green 60% / 中蓝 deepGreen 40%）、宝蓝和冰白点缀、亮度压到 classic 一半', () => {
+    expect(s.particles.palette).toEqual({ deepGreen: '#6B8CCC', green: '#A8C6F2', fillGreen: '#4E6BA8', trunk: '#2A3550', gold: '#1E4FA3', warmWhite: '#CFE8FF' });
     expect(s.particles.sparkle).toEqual({ from: 0.1, to: 0.35, goldShare: 0.5 });
     expect(s.particles.greenShare).toBe(0.4);
     expect(s.particles.brightness).toEqual({ min: 0.35, max: 0.9, trunk: 0.5 });
