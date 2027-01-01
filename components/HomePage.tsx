@@ -15,6 +15,7 @@ export const HomePage: React.FC = () => {
   const sharedState = useRef<SharedState>({
     expansion: 0,
     targetExpansion: 0,
+    starLift: 0,
     pointerTarget: 0
   });
 

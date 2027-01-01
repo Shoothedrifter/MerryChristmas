@@ -57,7 +57,7 @@ export const VelvetPoints: React.FC<VelvetPointsProps> = ({ points, sharedState,
   }, [points]);
   useEffect(() => () => geometry.dispose(), [geometry]);
   const uniforms = useMemo(() => ({
-    uTime: { value: 0 }, uExpansion: { value: 0 }, uPixelRatio: { value: dpr }, uViewHeight: { value: viewHeight }, uIntensity: { value: intensity },
+    uTime: { value: 0 }, uExpansion: { value: 0 }, uPixelRatio: { value: dpr }, uViewHeight: { value: viewHeight }, uIntensity: { value: intensity }, uStarLift: { value: 0 },
   }), []);
   useEffect(() => { uniforms.uPixelRatio.value = dpr; }, [dpr, uniforms]);
   useEffect(() => { uniforms.uViewHeight.value = viewHeight; }, [viewHeight, uniforms]);
@@ -74,6 +74,8 @@ export const VelvetPoints: React.FC<VelvetPointsProps> = ({ points, sharedState,
   useFrame((state) => {
     uniforms.uTime.value = state.clock.elapsedTime;
     uniforms.uExpansion.value = sharedState.current.expansion;
+    // 顶星晕盘跟着星升（TopStar 把它的上升量写进 sharedState）
+    uniforms.uStarLift.value = sharedState.current.starLift;
   });
   return (
     <points ref={pointsRef} geometry={geometry} material={material} frustumCulled={false} />

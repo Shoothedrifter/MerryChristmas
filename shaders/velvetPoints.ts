@@ -53,6 +53,7 @@ uniform float uTime;
 uniform float uExpansion;
 uniform float uPixelRatio;
 uniform float uViewHeight;
+uniform float uStarLift;
 attribute vec3 aColor;
 attribute float aSize;
 attribute float aKind;
@@ -64,10 +65,11 @@ void main() {
   // 散开延迟和 TreePoints 一致：按各自相位错开起点、smoothstep 让起停更柔
   float e = clamp((uExpansion - aPhase * ${f(DELAY_SPREAD)}) / (1.0 - ${f(DELAY_SPREAD)}), 0.0, 1.0);
   e = e * e * (3.0 - 2.0 * e);
-  // 顶星晕盘（kind 5 = 原型的 topper）：原型的 d = 0 让散开的位移和随散开的旋转一起跳过——explodeDir 本来就是 0，
-  // 但下面的 angle 也乘 e，所以 e 要在这里归零
+  // 顶星晕盘（kind 5 = 原型的 topper）：不随粒子云散开（原型的 d = 0）、不转，但跟着顶星一起升——TopStar 散开时把上升量写进 sharedState.starLift，
+  // 组件每帧同步到 uStarLift（TopStar 的上升是阻尼平滑的，shader 里算不出同一条曲线，直接读星的位移最准）
   if (aKind > 4.5) e = 0.0;
   vec3 pos = position + aExplodeDir * e;
+  if (aKind > 4.5) pos.y += uStarLift;
   // 散开时绕树轴旋转，和 TreePoints 同一个公式（越高转得越多），光效才跟树身一起转
   float angle = e * 6.2831 * position.y * ${f(SWIRL_PER_UNIT_Y)};
   // 光带慢自转（原型 rot 在 pos + offset·d 之后乘，所以和散开叠加）；顶星晕盘的 ang = 0，不加

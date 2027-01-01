@@ -81,18 +81,19 @@ export const TopStar: React.FC<TopStarProps> = ({ sharedState, topStar = CLASSIC
       groupRef.current.rotation.z = Math.sin(state.clock.elapsedTime) * 0.05;
     }
 
-    // 2. 响应展开：上升并加速旋转。切面星不上升——原型的 topper 是 d = 0（不随散开移动），而且它的晕盘钉在树局部 8.004 不动，
-    //    星一升就飞出画面顶、只剩晕心一团光斑（scatter 截图实测）；三风格照旧升 STAR_LIFT_DISTANCE
+    // 2. 响应展开：上升并加速旋转，四个风格一样（Pink Velvet 的切面星也随粒子云弹开——重聚合时上面的待机逻辑每帧直接设朝向，会转回正面）。
+    //    切面星的晕盘是 VelvetPoints 里的两个点精灵、挂在树 group 里，不在这里的 group 上：把上升量写进 sharedState，VelvetPoints 让晕盘跟着升
     const expansion = sharedState.current.expansion;
-    const targetY = baseY + expansion * (velvet ? 0 : STAR_LIFT_DISTANCE);
+    const targetY = baseY + expansion * STAR_LIFT_DISTANCE;
 
     // 按帧率无关的方式平滑上升
     groupRef.current.position.y = THREE.MathUtils.damp(
       groupRef.current.position.y, targetY, STAR_POSITION_DAMPING, delta
     );
+    sharedState.current.starLift = groupRef.current.position.y - baseY;
 
-    // 炸开时转得更快（切面星不转，同上）
-    if (!velvet) groupRef.current.rotation.y += delta * expansion * STAR_EXPLODE_SPIN_SPEED;
+    // 炸开时转得更快
+    groupRef.current.rotation.y += delta * expansion * STAR_EXPLODE_SPIN_SPEED;
   });
 
   return (

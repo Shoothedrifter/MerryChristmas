@@ -182,7 +182,7 @@ export const TreePage: React.FC<TreePageProps> = ({ id, mode, editKeyFromHash })
   const [state, setState] = useState<LoadState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);
   // 开场动画：粒子从完全散开（1）聚合成树（0）。ExpansionDriver 每帧把 expansion 往 targetExpansion 阻尼
-  const sharedState = useRef<SharedState>({ expansion: 1, targetExpansion: 0, pointerTarget: 0 });
+  const sharedState = useRef<SharedState>({ expansion: 1, targetExpansion: 0, pointerTarget: 0, starLift: 0 });
 
   useEffect(() => {
     let cancelled = false;
