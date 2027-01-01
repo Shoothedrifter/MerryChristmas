@@ -13,6 +13,7 @@ export type TreeStyle = (typeof TREE_STYLES)[number];
 export type PaletteKey = 'deepGreen' | 'green' | 'gold' | 'warmWhite' | 'trunk' | 'fillGreen';
 /** metal：镜面金属（金 / 银）；matte：哑光漆面；gloss：高光釉面——介于两者之间，有一点反射但不透明成镜 */
 export type BallFinish = 'metal' | 'matte' | 'gloss';
+export type GiftFinish = 'classic' | 'gatsby' | 'ocean';
 
 // 包装纸颜色变体：hex = null 用模型原色（酒红 / 香槟 / 红宝石），否则替换包装纸的 color，丝带和点缀不动；
 // key 是色系，叠放的小盒按它和底盒错开（酒红 / 红宝石同属 red，金黄 / 香槟同属 gold，只看 hex 会漏掉这两种撞色）
@@ -108,7 +109,7 @@ export interface OrnamentStyle {
   /** 三种礼物盒（方盒 / 高盒 / 扁盒）各自的包装纸变体，形状固定（4 / 3 / 3）——配额表 INNER_QUOTA / OUTER_QUOTA 按这个形状索引 */
   gifts: readonly [readonly GiftPaper[], readonly GiftPaper[], readonly GiftPaper[]];
   /** GLB 礼盒的包装和叠放方案，可跨树风格共用。 */
-  giftFinish?: 'gatsby' | 'ocean';
+  giftFinish?: GiftFinish;
   /** 枝上挂件；顺序 = 摆放顺序（先摆的先占位、共用一张避让表，换顺序 = 换随机序列）。classic = 蝴蝶结 / 雪花 / 雪人 */
   hangers: readonly HangerStyle[];
   /** Pink Velvet 专属：礼物盒改用程序化盒体布局（布局 utils/pinkVelvetGifts.ts、渲染 components/VelvetGifts.tsx）。不填 = 三款 GLB */
@@ -261,8 +262,8 @@ export const CLASSIC: TreeStyleDefinition = {
       { finish: 'metal', hex: '#FFD700', count: 20 }, { finish: 'metal', hex: '#D4D7DE', count: 7 },
       { finish: 'matte', hex: '#B8202A', count: 13 }, { finish: 'matte', hex: '#FFF4E0', count: 8 },
     ],
-    // 色系和配额决定怎么搭配上下两层，纸面和缎带的实际颜色由 Gatsby 礼盒方案提供。
-    giftFinish: 'gatsby',
+    // 色系和配额决定怎么搭配上下两层，Classic 包装保留酒红、墨绿、香槟金和象牙白。
+    giftFinish: 'classic',
     gifts: [
       [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'gold', hex: '#D4AF37' }, { key: 'ivory', hex: '#F2E6CC' }],
       [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }],
@@ -327,7 +328,7 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
       { finish: 'metal', hex: '#FFD700', count: 10 }, { finish: 'metal', hex: '#C9A227', count: 10 }, { finish: 'metal', hex: '#B87333', count: 6 },
       { finish: 'gloss', hex: '#E8B86D', count: 6 }, { finish: 'matte', hex: '#A8862A', count: 8 }, { finish: 'matte', hex: '#6E4A1E', count: 8 },
     ],
-    // 和 classic 一致：参考图就是金 / 酒红 / 墨绿礼物盒
+    // 共用 Classic 的变体顺序和叠放配额，实际纸色和缎带由 Gatsby 包装提供。
     giftFinish: 'gatsby',
     gifts: CLASSIC.ornaments.gifts,
     // 闪粉金星替代雪花的位置（最多）、螺旋鳞松果、玫瑰铜贝纹吊坠、酒红蝴蝶结（图里有红：圣诞老人的帽子和红蝴蝶结）

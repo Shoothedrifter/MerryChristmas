@@ -1,9 +1,9 @@
 import {
   GIFT_COUNT, GIFT_INNER_COUNT, GIFT_OUTER_COUNT, TREE_BASE_Y, type Gift, type OrnamentBall,
 } from './ornaments';
-import { BLUE_OCEAN, GOLDEN_GATSBY, type OrnamentStyle } from './treeStyles';
+import { BLUE_OCEAN, GOLDEN_GATSBY, type GiftFinish, type OrnamentStyle } from './treeStyles';
 
-export type Finish = NonNullable<OrnamentStyle['giftFinish']>;
+export type Finish = 'gatsby' | 'ocean';
 
 export function finishOf(ornaments: OrnamentStyle): Finish | undefined {
   if (ornaments === GOLDEN_GATSBY.ornaments) return 'gatsby';
@@ -35,10 +35,15 @@ export const glazes = {
 
 // 每行对应一款原有礼盒模型，列与其包装变体一一对应。承重盒复用同一行的颜色。
 const wraps = {
-  gatsby: [
+  classic: [
     ['#82203A', '#13463C', '#CB904A', '#F5E0BD'],
     ['#D6AC71', '#194237', '#F4E0C0'],
     ['#711D32', '#1C5543', '#F6E7CB'],
+  ],
+  gatsby: [
+    ['#D6A335', '#F4D574', '#B88934', '#DAE4F2'],
+    ['#B88934', '#F4D574', '#DAE4F2'],
+    ['#D6A335', '#F4D574', '#DAE4F2'],
   ],
   ocean: [
     ['#132D59', '#BDDBE2', '#F0F7FA', '#12688A'],
@@ -47,8 +52,13 @@ const wraps = {
   ],
 };
 const oceanPalePapers = [[1, 2], [0, 2], [1, 2]];
+const ribbons = {
+  classic: { onPale: '#962C47', other: '#F8D496' },
+  gatsby: { onPale: '#AC812F', other: '#ECF1F8' },
+  ocean: { onPale: '#1C8096', other: '#D0ECF5' },
+};
 
-export function packaging(theme: Finish, model: number, variant: number, name: string) {
+export function packaging(theme: GiftFinish, model: number, variant: number, name: string) {
   const colors = wraps[theme][model];
   const index = variant % colors.length;
   if (name.includes('wrapping paper')) {
@@ -56,11 +66,11 @@ export function packaging(theme: Finish, model: number, variant: number, name: s
   }
   if (name.includes('ribbon')) {
     const pale = theme === 'ocean' ? oceanPalePapers[model].includes(index) : index === colors.length - 1;
-    const ribbonColors = theme === 'ocean' ? ['#1C8096', '#D0ECF5'] : ['#962C47', '#F8D496'];
-    return { color: ribbonColors[pale ? 0 : 1], metalness: 0.4, roughness: 0.29, glow: 0.16 };
+    const color = pale ? ribbons[theme].onPale : ribbons[theme].other;
+    return { color, metalness: 0.4, roughness: 0.29, glow: 0.16 };
   }
   if (/printed|brushed metal/.test(name)) {
-    return { color: theme === 'gatsby' ? '#FAD38D' : '#EAC690', metalness: 0.64, roughness: 0.26, glow: 0.1 };
+    return { color: theme === 'ocean' ? '#EAC690' : '#FAD38D', metalness: 0.64, roughness: 0.26, glow: 0.1 };
   }
   return null;
 }

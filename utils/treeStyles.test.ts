@@ -211,7 +211,11 @@ describe('GOLDEN_GATSBY 的值 = spec §7.7 第一版', () => {
       { finish: 'gloss', hex: '#E8B86D', count: 6 }, { finish: 'matte', hex: '#A8862A', count: 8 }, { finish: 'matte', hex: '#6E4A1E', count: 8 },
     ]);
   });
-  it('礼物和 classic 一致', () => expect(s.ornaments.gifts).toEqual(CLASSIC.ornaments.gifts));
+  it('礼盒沿用 Classic 的布局配额，包装单独使用 Gatsby 配色', () => {
+    expect(s.ornaments.gifts).toEqual(CLASSIC.ornaments.gifts);
+    expect(s.ornaments.giftFinish).toBe('gatsby');
+    expect(CLASSIC.ornaments.giftFinish).toBe('classic');
+  });
   it('挂件：闪粉金星 14 / 松果 8 / 贝纹吊坠 6 / 酒红蝴蝶结 6', () => {
     expect(s.ornaments.hangers).toEqual([
       { model: 'star_glitter_gold', count: 14, size: [0.7, 1.2], tilt: 0.3, rollRange: 15 * DEG, yawJitter: 50 * DEG },

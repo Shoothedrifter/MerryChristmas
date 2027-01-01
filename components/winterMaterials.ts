@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { ModelPart } from '../utils/proceduralModels';
-import { packaging, type Finish } from '../utils/winterFinish';
+import type { GiftFinish } from '../utils/treeStyles';
+import { packaging } from '../utils/winterFinish';
 
 // 边缘光只参与物体表面的出射光。颜色通过 uniform 传入，所有装饰可共用同一个程序。
 function polish(material: THREE.MeshStandardMaterial, tint: string, strength: number): void {
@@ -74,7 +75,7 @@ export function jewel(part: ModelPart, model: string, envMap?: THREE.Texture | n
 }
 
 export function wrap(
-  part: ModelPart, theme: Finish, model: number, variant: number, height: number, support: boolean,
+  part: ModelPart, theme: GiftFinish, model: number, variant: number, height: number, support: boolean,
 ): ModelPart {
   const name = part.material.name;
   const ribbon = name.includes('ribbon');
@@ -87,7 +88,7 @@ export function wrap(
     material.emissive.copy(material.color).multiplyScalar(recipe.glow);
     material.metalness = recipe.metalness;
     material.roughness = recipe.roughness;
-    if (ribbon) polish(material, theme === 'gatsby' ? '#FFDBA9' : '#AFEFFF', 0.085);
+    if (ribbon) polish(material, theme === 'ocean' ? '#AFEFFF' : '#FFDBA9', 0.085);
   }
   if (!support && !ribbon) return { geometry: part.geometry, material };
 

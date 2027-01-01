@@ -17,7 +17,7 @@ import {
   type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
-import { CLASSIC, type BallFinish, type HangerMaterial, type OrnamentStyle } from '../utils/treeStyles';
+import { CLASSIC, type BallFinish, type GiftFinish, type HangerMaterial, type OrnamentStyle } from '../utils/treeStyles';
 import { applyHangerMaterial } from '../utils/hangerMaterial';
 import type { TreeShape } from '../utils/treeShape';
 import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
@@ -164,7 +164,7 @@ function usePartCleanup(part: ModelPart, base: ModelPart): void {
 
 interface GiftMeshProps {
   part: ModelPart;
-  finish?: Finish;
+  finish?: GiftFinish;
   model: number;
   variant: number;
   support: boolean;
