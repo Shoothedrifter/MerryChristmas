@@ -14,6 +14,11 @@
       "node"
     ],
     "moduleResolution": "bundler",
+    "rootDirs": [
+      "./utils",
+      "./docs/differentTreeStyles/Winter_Details/checks",
+      "./docs/Pink_Velvet_Handoff/checks"
+    ],
     "isolatedModules": true,
     "moduleDetection": "force",
     "allowJs": true,

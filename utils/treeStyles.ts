@@ -107,6 +107,8 @@ export interface OrnamentStyle {
   balls: ReadonlyArray<BallSpec>;
   /** 三种礼物盒（方盒 / 高盒 / 扁盒）各自的包装纸变体，形状固定（4 / 3 / 3）——配额表 INNER_QUOTA / OUTER_QUOTA 按这个形状索引 */
   gifts: readonly [readonly GiftPaper[], readonly GiftPaper[], readonly GiftPaper[]];
+  /** GLB 礼盒的包装和叠放方案，可跨树风格共用。 */
+  giftFinish?: 'gatsby' | 'ocean';
   /** 枝上挂件；顺序 = 摆放顺序（先摆的先占位、共用一张避让表，换顺序 = 换随机序列）。classic = 蝴蝶结 / 雪花 / 雪人 */
   hangers: readonly HangerStyle[];
   /** Pink Velvet 专属：礼物盒改用程序化盒体布局（布局 utils/pinkVelvetGifts.ts、渲染 components/VelvetGifts.tsx）。不填 = 三款 GLB */
@@ -250,8 +252,8 @@ export const CLASSIC: TreeStyleDefinition = {
       { finish: 'metal', hex: '#FFD700', count: 20 }, { finish: 'metal', hex: '#D4D7DE', count: 7 },
       { finish: 'matte', hex: '#B8202A', count: 13 }, { finish: 'matte', hex: '#FFF4E0', count: 8 },
     ],
-    // 包装纸变体（原来在 ornaments.ts 的 GIFT_VARIANTS）：方盒（金丝带 + 烫金星）/ 高盒（酒红丝带）/ 扁盒（金丝带）；
-    // hex = null 是模型原色（酒红 / 香槟 / 红宝石）。暖白 #F2E6CC 和墨绿 / 金黄都沿用最早程序化盒子的色值，高盒的暖白配酒红丝带是旧版的搭配
+    // 色系和配额决定怎么搭配上下两层，纸面和缎带的实际颜色由 Gatsby 礼盒方案提供。
+    giftFinish: 'gatsby',
     gifts: [
       [{ key: 'red', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'gold', hex: '#D4AF37' }, { key: 'ivory', hex: '#F2E6CC' }],
       [{ key: 'gold', hex: null }, { key: 'green', hex: '#1E7A4A' }, { key: 'ivory', hex: '#F2E6CC' }],
@@ -314,6 +316,7 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
       { finish: 'gloss', hex: '#E8B86D', count: 6 }, { finish: 'matte', hex: '#A8862A', count: 8 }, { finish: 'matte', hex: '#6E4A1E', count: 8 },
     ],
     // 和 classic 一致：参考图就是金 / 酒红 / 墨绿礼物盒
+    giftFinish: 'gatsby',
     gifts: CLASSIC.ornaments.gifts,
     // 闪粉金星替代雪花的位置（最多）、螺旋鳞松果、玫瑰铜贝纹吊坠、酒红蝴蝶结（图里有红：圣诞老人的帽子和红蝴蝶结）
     hangers: [
@@ -383,6 +386,7 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
     ],
     // 蓝 / 银 / 冰白包装。hex 没有一个是模型原色（全是替换），但 key 仍按明暗映射：深蓝 → green、银 → gold、冰白 → ivory、宝蓝 → red，
     // 叠放的小盒按"key ≠ 底盒 key"挑变体，同一种深蓝必须是同一个 key 才不会被叠在一起
+    giftFinish: 'ocean',
     gifts: [
       [{ key: 'green', hex: '#0F2D6B' }, { key: 'gold', hex: '#C8D0DC' }, { key: 'ivory', hex: '#E8F0FF' }, { key: 'red', hex: '#1E4FA3' }],
       [{ key: 'gold', hex: '#C8D0DC' }, { key: 'green', hex: '#0F2D6B' }, { key: 'ivory', hex: '#E8F0FF' }],

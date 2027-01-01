@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { SharedState } from '../types';
 import {
+  GIFT_MODEL_BOX,
   GIFT_SCATTER,
   generateGifts,
   generateOrnamentBalls,
@@ -23,6 +24,8 @@ import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
 import { PROCEDURAL_MODELS, normalize, type ModelPart } from '../utils/proceduralModels';
 import { generateVelvetGifts } from '../utils/pinkVelvetGifts';
 import { VelvetGifts } from './VelvetGifts';
+import { dressGifts, finishOf, glazes, lacquerBall, type Finish } from '../utils/winterFinish';
+import { jewel, wrap } from './winterMaterials';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -151,19 +154,67 @@ const BALL_MATERIALS: Record<BallFinish, { roughness: number; metalness: number 
   gloss: { roughness: 0.18, metalness: 0.4 },
 };
 
-// 一个挂件 primitive 的 instancedMesh：几何 / 实例数 / 收 ref 的回调由父组件给，材质按 hangers 表的 material 覆盖派生（utils/hangerMaterial.ts）。
-// 派生只在 part.material / 覆盖表 / envMap 变化时做一次（GLB 缓存按 url、parts 引用稳定）；派生材质随组件卸载 dispose，GLB 原材质随缓存常驻、不能动。
-// 没有覆盖（三个老风格）→ applyHangerMaterial 返回 undefined，material 直接是 part.material，和改前完全一样
-const HangerMesh: React.FC<{
+// 派生结果可能共用 GLB 的几何或材质，卸载时只回收自己创建的部分。
+function usePartCleanup(part: ModelPart, base: ModelPart): void {
+  useEffect(() => () => {
+    if (part.geometry !== base.geometry) part.geometry.dispose();
+    if (part.material !== base.material) part.material.dispose();
+  }, [part, base]);
+}
+
+interface GiftMeshProps {
   part: ModelPart;
+  finish?: Finish;
+  model: number;
+  variant: number;
+  support: boolean;
+  paperColor: string | null;
+  count: number;
+  setRef: (mesh: THREE.InstancedMesh | null) => void;
+}
+
+const GiftMesh: React.FC<GiftMeshProps> = ({ part, finish, model, variant, support, paperColor, count, setRef }) => {
+  const dressed = useMemo(() => {
+    if (finish) return wrap(part, finish, model, variant, GIFT_MODEL_BOX[model][1], support);
+    if (paperColor === null) return part;
+    return { geometry: part.geometry, material: recolorGiftPaper(part.material, paperColor) };
+  }, [part, finish, model, variant, support, paperColor]);
+  usePartCleanup(dressed, part);
+  return <instancedMesh ref={setRef} args={[undefined, undefined, count]} geometry={dressed.geometry} material={dressed.material} />;
+};
+
+interface HangerMeshProps {
+  part: ModelPart;
+  model: OrnamentModel;
+  finish?: Finish;
   material?: HangerMaterial;
   count: number;
   envMap: THREE.Texture | null;
   setRef: (mesh: THREE.InstancedMesh | null) => void;
-}> = ({ part, material, count, envMap, setRef }) => {
-  const derived = useMemo(() => applyHangerMaterial(part.material, material, envMap), [part.material, material, envMap]);
-  useEffect(() => () => derived?.dispose(), [derived]);
-  return <instancedMesh ref={setRef} args={[undefined, undefined, count]} geometry={part.geometry} material={derived ?? part.material} />;
+}
+
+const HangerMesh: React.FC<HangerMeshProps> = ({ part, model, finish, material, count, envMap, setRef }) => {
+  const dressed = useMemo(() => {
+    if (finish) return jewel(part, model, envMap);
+    const derived = applyHangerMaterial(part.material, material, envMap);
+    return derived ? { geometry: part.geometry, material: derived } : part;
+  }, [part, model, finish, material, envMap]);
+  usePartCleanup(dressed, part);
+
+  const meshRef = useRef<THREE.InstancedMesh | null>(null);
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh || finish !== 'ocean' || model !== 'ocean_frost') return;
+    // 沿用霜花挂点的顺序，给第 1、4、7、10 朵上釉，不追加实例或消耗随机数。
+    const sapphire = new THREE.Color('#2756C0');
+    const white = new THREE.Color('#ffffff');
+    for (let i = 0; i < mesh.count; i++) mesh.setColorAt(i, i % 3 === 0 ? sapphire : white);
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [finish, model, count]);
+  return <instancedMesh ref={(mesh) => {
+    meshRef.current = mesh;
+    setRef(mesh);
+  }} args={[undefined, undefined, count]} geometry={dressed.geometry} material={dressed.material} />;
 };
 
 // 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
@@ -176,6 +227,8 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   // scene.environment 是 drei Environment 在 useLayoutEffect 里写进来的（Scene 把 <Environment> 排在 Ornaments 前面）。
   // 这里在渲染时读、不订阅：挂件 GLB 是异步加载的，材质覆盖在 parts 到位（effect 之后）才派生，那时 environment 一定已经写好
   const scene = useThree((s) => s.scene);
+  const finish = finishOf(ornaments);
+  const { giftFinish } = ornaments;
   const velvet = ornaments.giftLayout === 'velvet';
   // 装饰球每种 finish 一个 instancedMesh。hook 不能放在 map 里，三个各调一次再收成按 finish 的表；
   // 表每次渲染都是新对象，但它只在 effect / useFrame 里按 .current 读、不进依赖，没关系
@@ -237,25 +290,21 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
 
   // 礼物是 random 流的第一站（相框位在 Scene 里先消耗）：Pink Velvet 在同一个位置改消耗 generateVelvetGifts（66 次），
   // 必须排在 generateTreeHangers 之前——否则挂件和球的采样点全变
-  const gifts = useMemo(() => (velvet ? NO_GIFTS : generateGifts(random, ornaments.gifts)), [velvet, random, ornaments]);
+  const gifts = useMemo(() => {
+    if (velvet) return NO_GIFTS;
+    const raw = generateGifts(random, ornaments.gifts);
+    return dressGifts(raw, ornaments);
+  }, [velvet, random, ornaments]);
   const velvetGifts = useMemo(() => (velvet ? generateVelvetGifts(random) : null), [velvet, random]);
   // VelvetGifts 的 useLayoutEffect 依赖 papers，包一层让引用稳定（不然 Ornaments 每次重渲染它都重跑 setColorAt）
   const velvetPapers = useMemo(() => (velvet ? ornaments.gifts[0].map((p) => p.hex ?? '#B04167') : NO_PAPERS), [velvet, ornaments]);
-  // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
+  // 承重底盒单独成组，配色沿用相同变体，盒盖留给叠盒。
+  const papers = useMemo(() => giftFinish
+    ? ornaments.gifts.map((variants) => [...variants, ...variants])
+    : ornaments.gifts, [ornaments, giftFinish]);
   const giftsByKey = useMemo(
-    () => ornaments.gifts.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
-    [gifts, ornaments],
-  );
-  // 每种模型每个变体一组 parts：原色直接用加载的，其他变体只换包装纸材质，几何共享
-  const giftVariantParts = useMemo(
-    () =>
-      ornaments.gifts.map((variants, m) => {
-        const base = modelParts[GIFT_MODELS[m]];
-        return variants.map((paper) =>
-          base?.map((p) => (paper.hex === null ? p : { geometry: p.geometry, material: recolorGiftPaper(p.material, paper.hex) })) ?? null,
-        );
-      }),
-    [ornaments, modelParts],
+    () => papers.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
+    [gifts, papers],
   );
   // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
   // 默认路径（velvet = false）和原来逐字等价：occupied 不传（undefined 触发默认参数）、球的 avoid = 挂件位 + avoid、第六参 undefined。
@@ -273,8 +322,8 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       ornaments.ballRadius,
       velvet ? { avoidBalls: true, shape } : undefined,
     );
-    return { hangerGroups, ballsByFinish: groupBallsByFinish(all) };
-  }, [random, avoid, ornaments, velvet, shape]);
+    return { hangerGroups, ballsByFinish: groupBallsByFinish(finish ? all.map((ball) => lacquerBall(finish, ball)) : all) };
+  }, [random, avoid, ornaments, velvet, shape, finish]);
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
@@ -322,6 +371,11 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         euler.set(0, gift.rotationY, 0);
         self.setFromEuler(euler);
         scale.fromArray(gift.scale);
+        if (giftFinish) {
+          // scale 已是盒身目标尺寸，再除以 GLB 的原始尺寸才能得到实例矩阵所需的倍率。
+          const [w, h, d] = GIFT_MODEL_BOX[gift.model];
+          scale.set(scale.x / w, scale.y / h, scale.z / d);
+        }
         const yOffset = gift.scale[1] / 2;
         write(meshes, index, gift.position, yOffset, GIFT_SCATTER);
       });
@@ -362,29 +416,35 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
         <VelvetGifts gifts={velvetGifts} papers={velvetPapers} ribbons={ornaments.giftRibbons} sharedState={sharedState} />
       )}
       {/* 礼物盒：GIFT_MODELS 三种模型 × gifts 表的包装纸变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
-      {ornaments.gifts.map((variants, m) =>
-        variants.map((_, v) =>
-          giftVariantParts[m]?.[v]?.map((part, i) => (
-            <instancedMesh
+      {papers.map((variants, m) =>
+        variants.map((paper, v) => {
+          const count = giftsByKey[m][v].length;
+          if (giftFinish && !count) return null;
+          return modelParts[GIFT_MODELS[m]]?.map((part, i) => (
+            <GiftMesh
               key={`gift-${m}-${v}-${i}`}
-              ref={(mesh) => {
+              part={part}
+              finish={giftFinish}
+              model={m}
+              variant={v}
+              support={v >= ornaments.gifts[m].length}
+              paperColor={paper.hex}
+              count={count}
+              setRef={(mesh) => {
                 const byVariant = (giftRefs.current[m] ??= []);
                 const parts = (byVariant[v] ??= []);
                 parts[i] = mesh;
               }}
-              args={[undefined, undefined, giftsByKey[m][v].length]}
-              geometry={part.geometry}
-              material={part.material}
             />
-          )),
-        ),
+          ));
+        }),
       )}
       {/* 装饰球：单位球，半径靠实例缩放；按 finish 分组，一组一个材质（见 BALL_MATERIALS）。
           某个 finish 没有球时实例数 0，three 会跳过不画 */}
       {BALL_FINISHES.map((f) => (
         <instancedMesh key={`ball-${f}`} ref={ballRefs[f]} args={[undefined, undefined, ballsByFinish[f].length]}>
           <sphereGeometry args={[1, 16, 16]} />
-          <meshStandardMaterial color="#ffffff" {...BALL_MATERIALS[f]} />
+          <meshStandardMaterial key={finish ?? 'base'} color="#ffffff" {...(finish ? glazes[f] : BALL_MATERIALS[f])} envMap={finish ? scene.environment : null} />
         </instancedMesh>
       ))}
       {/* 枝上挂件：hangers 表里每一类一个模型（雪人加载后归一化到 0.95 高），GLB 的每个 primitive 一个 instancedMesh，同一组共用矩阵。
@@ -392,7 +452,9 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       {ornaments.hangers.map((h, i) =>
         modelParts[h.model]?.map((part, j) => (
           <HangerMesh
-            key={`hanger-${i}-${j}`}
+            key={`hanger-${i}-${j}-${finish ? h.model : 'base'}`}
+            model={h.model}
+            finish={finish}
             part={part}
             material={h.material}
             count={hangerGroups[i]?.length ?? 0}
