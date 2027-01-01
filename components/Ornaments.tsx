@@ -1,10 +1,10 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import type { SharedState } from '../types';
 import {
-  GIFT_SCATTER_UP,
+  GIFT_SCATTER,
   generateGifts,
   generateOrnamentBalls,
   generateTreeHangers,
@@ -16,9 +16,13 @@ import {
   type ScatterOptions,
   type TreeHanger,
 } from '../utils/ornaments';
-import { CLASSIC, type BallFinish, type OrnamentStyle } from '../utils/treeStyles';
+import { CLASSIC, type BallFinish, type HangerMaterial, type OrnamentStyle } from '../utils/treeStyles';
+import { applyHangerMaterial } from '../utils/hangerMaterial';
+import type { TreeShape } from '../utils/treeShape';
 import { GIFT_MODELS, type OrnamentModel } from '../utils/ornamentModels';
 import { PROCEDURAL_MODELS, normalize, type ModelPart } from '../utils/proceduralModels';
+import { generateVelvetGifts } from '../utils/pinkVelvetGifts';
+import { VelvetGifts } from './VelvetGifts';
 
 interface OrnamentsProps {
   sharedState: React.MutableRefObject<SharedState>;
@@ -31,10 +35,15 @@ interface OrnamentsProps {
   ornaments?: OrnamentStyle;
   /** 编辑页传 true：十一个挂件 GLB 全部预加载，切风格时新风格的挂件立刻在、不等下载；首页 / 观看页只加载当前风格 hangers 表用到的 */
   preloadHangers?: boolean;
+  /** 树形 remap（风格的 shape）：随机挂件和球的采样点按它映射，和粒子云、相框位在同一棵树上。不填 = 默认形状，布局一字不改 */
+  shape?: TreeShape;
 }
 
 // avoid 的默认值必须是模块级常量：写 `avoid = []` 每次渲染都是新数组，下面 useMemo 的依赖失效，首页布局会每帧变
 const NO_AVOID: ReadonlyArray<readonly [number, number, number]> = [];
+// Pink Velvet 的礼盒走 VelvetGifts，GLB 路径的 gifts 为空（三个礼物 instancedMesh 实例数 0，three 跳过）。同样要是稳定引用
+const NO_GIFTS: Gift[] = [];
+const NO_PAPERS: readonly string[] = [];
 
 // ─── GLB 模型 ───
 // 一个 GLB 拆成若干 primitive，每个 primitive 一组 { geometry, material }（ModelPart，程序化模型也用它）：
@@ -129,9 +138,8 @@ const recolorGiftPaper = (material: THREE.Material, color: string): THREE.Materi
   return mat;
 };
 
-// 绕树轴（局部 y 轴）螺旋用的轴向量
+// 绕树轴（局部 y 轴）螺旋用的轴向量。礼物的散开参数 GIFT_SCATTER 在 utils/ornaments.ts（Pink Velvet 的程序化礼盒也用它）
 const Y_AXIS = new THREE.Vector3(0, 1, 0);
-const GIFT_SCATTER: ScatterOptions = { up: GIFT_SCATTER_UP, drift: 0 };
 
 // 装饰球按 finish 分组渲染：每种 finish 一个 instancedMesh + 一种材质。顺序固定，和 groupBallsByFinish 的键一致
 const BALL_FINISHES: readonly BallFinish[] = ['metal', 'matte', 'gloss'];
@@ -143,10 +151,32 @@ const BALL_MATERIALS: Record<BallFinish, { roughness: number; metalness: number 
   gloss: { roughness: 0.18, metalness: 0.4 },
 };
 
+// 一个挂件 primitive 的 instancedMesh：几何 / 实例数 / 收 ref 的回调由父组件给，材质按 hangers 表的 material 覆盖派生（utils/hangerMaterial.ts）。
+// 派生只在 part.material / 覆盖表 / envMap 变化时做一次（GLB 缓存按 url、parts 引用稳定）；派生材质随组件卸载 dispose，GLB 原材质随缓存常驻、不能动。
+// 没有覆盖（三个老风格）→ applyHangerMaterial 返回 undefined，material 直接是 part.material，和改前完全一样
+const HangerMesh: React.FC<{
+  part: ModelPart;
+  material?: HangerMaterial;
+  count: number;
+  envMap: THREE.Texture | null;
+  setRef: (mesh: THREE.InstancedMesh | null) => void;
+}> = ({ part, material, count, envMap, setRef }) => {
+  const derived = useMemo(() => applyHangerMaterial(part.material, material, envMap), [part.material, material, envMap]);
+  useEffect(() => () => derived?.dispose(), [derived]);
+  return <instancedMesh ref={setRef} args={[undefined, undefined, count]} geometry={part.geometry} material={derived ?? part.material} />;
+};
+
 // 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
 // hangers 表里每一类挂件一个模型。每个 GLB primitive 一个 instancedMesh，挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
-export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments, preloadHangers = false }) => {
+// Pink Velvet 按 ornaments.giftLayout === 'velvet' 分叉：礼盒不走 GLB、交给 VelvetGifts（程序化单位盒 + 实例矩阵），
+// 三个礼物 GLB 不下载；挂件的占用表先装相框位再往里追加、装饰球整张表都避开且球和球互相避让。分叉全走风格表的可选字段，
+// 三个老风格不填，下面的代码路径、random 消耗和 HEAD 一字不改
+export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments, preloadHangers = false, shape }) => {
+  // scene.environment 是 drei Environment 在 useLayoutEffect 里写进来的（Scene 把 <Environment> 排在 Ornaments 前面）。
+  // 这里在渲染时读、不订阅：挂件 GLB 是异步加载的，材质覆盖在 parts 到位（effect 之后）才派生，那时 environment 一定已经写好
+  const scene = useThree((s) => s.scene);
+  const velvet = ornaments.giftLayout === 'velvet';
   // 装饰球每种 finish 一个 instancedMesh。hook 不能放在 map 里，三个各调一次再收成按 finish 的表；
   // 表每次渲染都是新对象，但它只在 effect / useFrame 里按 .current 读、不进依赖，没关系
   const metalBallRef = useRef<THREE.InstancedMesh>(null);
@@ -161,9 +191,10 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
   // hook 不能放在 map 里，十四个模型各调一次。挂件 GLB 只在当前风格的 hangers 表用到时才加载——十一个挂件模型没有哪个风格全用到，
   // 首页（classic）和观看页不该为用不到的模型付下载；编辑页会切风格，全部预加载。变了的只有第三个参数，hook 的数量和顺序不变
   const wantsHanger = (model: OrnamentModel) => preloadHangers || ornaments.hangers.some((h) => h.model === model);
-  const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift);
-  const giftParts1 = useModelParts(`${modelDirectory}/gift_champagne_tall.glb`, brightenGift);
-  const giftParts2 = useModelParts(`${modelDirectory}/gift_ruby_wide.glb`, brightenGift);
+  // 三款礼物 GLB 只有不走 velvet 布局的风格才下载：Pink Velvet 页面省三个请求；编辑页从别的风格切过去时 parts 还在内存、实例数 0，three 跳过
+  const giftParts0 = useModelParts(`${modelDirectory}/gift_burgundy_stars.glb`, brightenGift, !velvet);
+  const giftParts1 = useModelParts(`${modelDirectory}/gift_champagne_tall.glb`, brightenGift, !velvet);
+  const giftParts2 = useModelParts(`${modelDirectory}/gift_ruby_wide.glb`, brightenGift, !velvet);
   const bowParts = useModelParts(`${modelDirectory}/bow_cranberry_satin.glb`, undefined, wantsHanger('bow_cranberry_satin'));
   const snowflakeParts = useModelParts(`${modelDirectory}/snowflake_champagne.glb`, undefined, wantsHanger('snowflake_champagne'));
   const snowmanParts = useModelParts(`${modelDirectory}/snowman_vintage.glb`, normalizeSnowman, wantsHanger('snowman_vintage'));
@@ -204,7 +235,12 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     [giftParts0, giftParts1, giftParts2, bowParts, snowflakeParts, snowmanParts, gatsbyPineParts, gatsbyShellParts, oceanFrostParts, oceanChampagneParts, velvetBowParts, pearlSnowParts, blushCrystalParts, mirrorPeonyParts, proceduralParts],
   );
 
-  const gifts = useMemo(() => generateGifts(random, ornaments.gifts), [random, ornaments]);
+  // 礼物是 random 流的第一站（相框位在 Scene 里先消耗）：Pink Velvet 在同一个位置改消耗 generateVelvetGifts（66 次），
+  // 必须排在 generateTreeHangers 之前——否则挂件和球的采样点全变
+  const gifts = useMemo(() => (velvet ? NO_GIFTS : generateGifts(random, ornaments.gifts)), [velvet, random, ornaments]);
+  const velvetGifts = useMemo(() => (velvet ? generateVelvetGifts(random) : null), [velvet, random]);
+  // VelvetGifts 的 useLayoutEffect 依赖 papers，包一层让引用稳定（不然 Ornaments 每次重渲染它都重跑 setColorAt）
+  const velvetPapers = useMemo(() => (velvet ? ornaments.gifts[0].map((p) => p.hex ?? '#B04167') : NO_PAPERS), [velvet, ornaments]);
   // 按（模型, 变体）分组，组内索引就是该组 instancedMesh 的实例索引
   const giftsByKey = useMemo(
     () => ornaments.gifts.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
@@ -222,12 +258,23 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     [ornaments, modelParts],
   );
   // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
+  // 默认路径（velvet = false）和原来逐字等价：occupied 不传（undefined 触发默认参数）、球的 avoid = 挂件位 + avoid、第六参 undefined。
+  // Pink Velvet：occupied 先装相框位，generateTreeHangers 往里追加挂件位和锚点挂件正前方的 guard 点，装饰球整张表都避开
   const { ballsByFinish, hangerGroups } = useMemo(() => {
-    const hangerGroups = generateTreeHangers(random, ornaments.hangers);
-    const occupied = hangerGroups.flat().map((h) => h.position);
-    const all = generateOrnamentBalls(random, [...occupied, ...avoid], ornaments.balls, ornaments.ballCount, ornaments.ballRadius);
+    // readonly 元组 spread 出来还是 readonly 元组，generateTreeHangers 要往表里 push，转成可变元组（运行时本来就是普通数组）
+    const occupied = velvet ? ([...avoid] as [number, number, number][]) : undefined;
+    const hangerGroups = generateTreeHangers(random, ornaments.hangers, occupied, shape);
+    const ballAvoid = occupied ?? [...hangerGroups.flat().map((h) => h.position), ...avoid];
+    const all = generateOrnamentBalls(
+      random,
+      ballAvoid,
+      ornaments.balls,
+      ornaments.ballCount,
+      ornaments.ballRadius,
+      velvet ? { avoidBalls: true, shape } : undefined,
+    );
     return { hangerGroups, ballsByFinish: groupBallsByFinish(all) };
-  }, [random, avoid, ornaments]);
+  }, [random, avoid, ornaments, velvet, shape]);
 
   // instanceColor 在 setColorAt 第一次调用时才创建，必须在首帧编译材质之前完成，所以用 useLayoutEffect。
   useLayoutEffect(() => {
@@ -309,6 +356,11 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
 
   return (
     <group>
+      {/* Pink Velvet 的礼盒走程序化单位盒 + 实例矩阵（giftLayout === 'velvet'），见 VelvetGifts；其他风格照旧用 GLB。
+          giftRibbons 一起判：填了 giftLayout 的风格一定填了它（treeStyles 的测试守着），条件里判一下类型就收窄成元组、不用再写兜底色值 */}
+      {velvet && velvetGifts && ornaments.giftRibbons && (
+        <VelvetGifts gifts={velvetGifts} papers={velvetPapers} ribbons={ornaments.giftRibbons} sharedState={sharedState} />
+      )}
       {/* 礼物盒：GIFT_MODELS 三种模型 × gifts 表的包装纸变体，每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
       {ornaments.gifts.map((variants, m) =>
         variants.map((_, v) =>
@@ -335,17 +387,19 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
           <meshStandardMaterial color="#ffffff" {...BALL_MATERIALS[f]} />
         </instancedMesh>
       ))}
-      {/* 枝上挂件：hangers 表里每一类一个模型（雪人加载后归一化到 0.95 高），GLB 的每个 primitive 一个 instancedMesh，同一组共用矩阵 */}
+      {/* 枝上挂件：hangers 表里每一类一个模型（雪人加载后归一化到 0.95 高），GLB 的每个 primitive 一个 instancedMesh，同一组共用矩阵。
+          材质按 h.material 覆盖派生（Pink Velvet 的四类挂件），没覆盖的风格直接用 GLB 原材质 */}
       {ornaments.hangers.map((h, i) =>
         modelParts[h.model]?.map((part, j) => (
-          <instancedMesh
+          <HangerMesh
             key={`hanger-${i}-${j}`}
-            ref={(mesh) => {
+            part={part}
+            material={h.material}
+            count={hangerGroups[i]?.length ?? 0}
+            envMap={scene.environment}
+            setRef={(mesh) => {
               (hangerRefs.current[i] ??= [])[j] = mesh;
             }}
-            args={[undefined, undefined, hangerGroups[i]?.length ?? 0]}
-            geometry={part.geometry}
-            material={part.material}
           />
         )),
       )}

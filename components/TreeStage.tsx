@@ -105,7 +105,8 @@ export const TreeStage: React.FC<TreeStageProps> = ({ tree, sharedState, variant
       {/* 灯箱挂到 body：编辑页的 .stage 是 isolation:isolate，留在这里 z-50 也只能盖住舞台，面板和预览按钮会浮在它上面 */}
       {viewerFrame && createPortal(<PhotoViewer key={viewerFrame.id} frame={viewerFrame} onClose={() => setViewerFrame(null)} />, document.body)}
 
-      <FilmGrain />
+      {/* 胶片颗粒按风格：Pink Velvet（filmGrain false）关掉——原型渲染是干净的、目标图没有颗粒；其余风格照旧 */}
+      {resolveTreeStyle(tree.style).filmGrain === false ? null : <FilmGrain />}
     </div>
   );
 };

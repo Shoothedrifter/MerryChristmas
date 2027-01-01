@@ -5,6 +5,7 @@ import { EffectComposer, SelectiveBloom, ToneMapping, Vignette, SMAA } from '@re
 import { ToneMappingMode } from 'postprocessing';
 import { TreePoints } from './TreePoints';
 import { SpiralLights } from './SpiralLights';
+import { VelvetPoints } from './VelvetPoints';
 import { StarDust } from './StarDust';
 import { TopStar } from './TopStar';
 import { Ornaments } from './Ornaments';
@@ -23,6 +24,7 @@ import { selectSceneQuality } from '../utils/sceneQuality';
 import type { PhotoFrame, TreeData } from '../utils/treeData';
 import { CLASSIC, type FloorReflectionStyle, type TreeStyleDefinition } from '../utils/treeStyles';
 import { generateLightStringParticles, lightStringPalette } from '../utils/lightStrings';
+import { generateVelvetPoints } from '../utils/velvetEffects';
 import * as THREE from 'three';
 
 interface SceneProps {
@@ -107,7 +109,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   const random = useMemo(() => (tree ? createSeededRandom(tree.seed) : Math.random), [tree?.seed, treeStyle]);
   // 相框位必须在 Ornaments 之前消耗 random（父组件的 useMemo 先于子组件执行），
   // 消耗顺序决定了同 seed 可重现；装饰球避开这些点，相框本身也挂在上面
-  const frameSlots = useMemo(() => (tree ? generateFrameSlots(random) : []), [random]);
+  const frameSlots = useMemo(() => (tree ? generateFrameSlots(random, treeStyle.shape) : []), [random, treeStyle.shape]);
   const avoid = useMemo(() => frameSlots.map((s) => s.position), [frameSlots]);
   // 灯串（风格有 glow.lights 才画）：位置按 seed 采样、不走上面那条 random 流（不改变装饰布局的消耗顺序）；调色板单色。
   // glow.lights 是风格表里的稳定引用，切风格才重算
@@ -115,6 +117,12 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   const lightPoints = useMemo(
     () => (glow.lights ? generateLightStringParticles(glow.lights.count, tree?.seed, glow.lights.turns) : null),
     [glow.lights, tree?.seed],
+  );
+  // Pink Velvet 的光效点集（光带 / 灯 / 地面碎光 / 星芒 / 顶星晕盘）：风格填了 glow.velvet 才生成。各组用自己从 seed 派生的随机流（utils/velvetEffects.ts），
+  // 同样不碰上面给 Ornaments 的 random；glow.velvet 是风格表里的稳定引用，切风格才重算
+  const velvetPoints = useMemo(
+    () => (glow.velvet ? generateVelvetPoints(tree?.seed ?? 0, glow.velvet) : null),
+    [glow.velvet, tree?.seed],
   );
   return (
     <Canvas
@@ -142,15 +150,21 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
-        <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} />
+        <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} shape={treeStyle.shape} />
         {glow.lights && lightsPalette && lightPoints && (
           <TreePoints key="lights" sharedState={sharedState} seed={tree?.seed} particles={lightsPalette} points={lightPoints} size={glow.lights.size} />
         )}
-        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} preloadHangers={preloadHangers} />
+        <Ornaments sharedState={sharedState} random={random} avoid={avoid} modelDirectory={quality.modelDirectory} ornaments={treeStyle.ornaments} preloadHangers={preloadHangers} shape={treeStyle.shape} />
         <PhotoFrames frames={tree?.frames ?? EMPTY_FRAMES} slots={frameSlots} sharedState={sharedState} onSelect={onSelectFrame} preload={preloadFrameStyles} />
-        <SpiralLights sharedState={sharedState} color={glow.spiral} />
+        {/* 光带：Pink Velvet（glow.velvet）用原型的点集 VelvetPoints，光带 / 灯 / 地面碎光 / 星芒 / 顶星晕盘一个 Points 画完；其余风格照旧 SpiralLights */}
+        {glow.velvet && velvetPoints ? (
+          <VelvetPoints points={velvetPoints} sharedState={sharedState} intensity={glow.velvet.intensity} />
+        ) : (
+          <SpiralLights sharedState={sharedState} color={glow.spiral} />
+        )}
       </group>
-      {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移 */}
+      {/* 树顶星用世界坐标 (0, 6, 0)，不跟树 group 一起偏移。Pink Velvet（topStar.facets）是切面双锥 + 纯色面片，不进 bloom；
+          它的晕盘在上面的 VelvetPoints 里（树局部 8.004 = 世界 6.004，正好套在星上） */}
       <TopStar sharedState={sharedState} topStar={glow.topStar} />
 
       {/* 环境贴图：由几块自发光面板程序化生成，不依赖外部 HDR 文件。
@@ -194,7 +208,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
       </EffectComposer>
 
       {/* 相机构图 + 轨道控制：距离、目标高度按视口算，整棵树完整可见 */}
-      <CameraFraming viewBounds={viewBounds} />
+      <CameraFraming viewBounds={viewBounds} framing={treeStyle.framing} />
     </Canvas>
   );
 };

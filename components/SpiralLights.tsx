@@ -10,7 +10,8 @@ import { SPIRAL_LIGHTS_VERT } from '../shaders/spiralLights';
 
 // 螺旋光带（颜色来自风格 glow.spiral，classic 是金色）：几条光带沿圆锥面从树底绕到树顶，每条由一串"头 + 拖尾"的点组成。
 // 位置全在顶点着色器里按 uTime 算，CPU 每帧只更新 uniforms。挂在树 group 里，用树局部坐标。
-export const SpiralLights: React.FC<{ sharedState: React.MutableRefObject<SharedState>; color?: string }> = ({ sharedState, color = CLASSIC.glow.spiral }) => {
+// glow.spiral 现在是可选字段（Pink Velvet 的光带由 VelvetPoints 画、不渲染本组件），兜底值写死 classic 的金——Scene 只在三风格下渲染它，这三家都填了 spiral
+export const SpiralLights: React.FC<{ sharedState: React.MutableRefObject<SharedState>; color?: string }> = ({ sharedState, color = CLASSIC.glow.spiral ?? '#f2c879' }) => {
   const pointsRef = useRef<THREE.Points>(null);
   const dpr = useThree((s) => s.viewport.dpr);
   // position 全 0（真实位置在 shader 里算），只有 aT0 / aTrail / aSpiral 三个静态 attribute
