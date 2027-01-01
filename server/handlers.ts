@@ -4,6 +4,7 @@ import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { TREE_ID_PATTERN, toPublicTree, validateTreeData, sameTreeRevision, type StoredTree } from '../utils/treeData.js';
 import { mayViewShare } from './shareAccess.js';
 import { parseShareVersion } from '../utils/treeRoute.js';
+import { isTreeStyle, type TreeStyle } from '../utils/treeStyles.js';
 import { dataStore, photoStore } from './blob.js';
 import { HttpError, json } from './http.js';
 import { generateEditKey, generateSeed, generateTreeId, hashEditKey, verifyEditKey } from './keys.js';
@@ -36,15 +37,30 @@ export async function loadTreeOr404(id: string): Promise<{ tree: StoredTree; eta
   return found;
 }
 
-/** POST /api/trees：建一棵空树，明文 editKey 只在这次响应里出现一次 */
+/** POST /api/trees 的 body：`{ style? }`——/create 进门先选风格（方案 B）。只认 isTreeStyle 认得的值；没有 body / 空 body / 坏 JSON / 非法值
+ *  一律当没给（建成 classic），老客户端（不带 body）和坏请求都还能建树。返回 undefined 表示 classic */
+export async function readCreateStyle(request: Request): Promise<TreeStyle | undefined> {
+  if (!(request.headers.get('content-type') ?? '').includes('application/json')) return undefined;
+  try {
+    const body: unknown = await request.json();
+    const style = typeof body === 'object' && body !== null ? (body as { style?: unknown }).style : undefined;
+    return isTreeStyle(style) ? style : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** POST /api/trees：建一棵空树，明文 editKey 只在这次响应里出现一次；body 的 style 决定这棵树按哪个风格渲染（见 readCreateStyle） */
 export async function createTree(request: Request): Promise<Response> {
   requireSameOrigin(request);
+  const style = await readCreateStyle(request);
   const id = generateTreeId();
   const editKey = generateEditKey();
   const now = new Date().toISOString();
   const stored: StoredTree = {
     version: 1, id, seed: generateSeed(), title: '', to: '', from: '',
     createdAt: now, updatedAt: now, frames: [], sharePolicy: 'paid', editKeyHash: hashEditKey(editKey),
+    ...(style ? { style } : {}),
   };
   await dataStore.putTree(stored);
   return json(201, { tree: toPublicTree(stored), editKey }, { 'Cache-Control': 'no-store' });

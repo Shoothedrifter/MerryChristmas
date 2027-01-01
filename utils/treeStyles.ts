@@ -236,6 +236,12 @@ export function isTreeStyle(v: unknown): v is TreeStyle {
   return typeof v === 'string' && (TREE_STYLES as readonly string[]).includes(v);
 }
 
+/** /create 选择页每个风格的预览图（public/style-previews/，静态截图：固定 seed、整树机位、没有 DOM 叠层）——实时 3D 预览太重 */
+export const TREE_STYLE_PREVIEW: Record<TreeStyle, string> = {
+  classic: '/style-previews/classic.jpg', golden_gatsby: '/style-previews/golden_gatsby.jpg',
+  blue_ocean: '/style-previews/blue_ocean.jpg', pink_velvet: '/style-previews/pink_velvet.jpg',
+};
+
 /** 面板 <option> 的显示名 */
 export const TREE_STYLE_NAMES: Record<TreeStyle, string> = { classic: 'Classic', golden_gatsby: 'Golden Gatsby', blue_ocean: 'Blue Ocean', pink_velvet: 'Pink Velvet' };
 

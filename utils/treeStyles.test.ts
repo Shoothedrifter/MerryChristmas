@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, PINK_VELVET, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, isTreeStyle, resolveTreeStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, PINK_VELVET, TREE_STYLES, TREE_STYLE_DEFS, TREE_STYLE_NAMES, TREE_STYLE_PREVIEW, isTreeStyle, resolveTreeStyle } from './treeStyles';
 import { GIFT_MODELS, ORNAMENT_MODELS } from './ornamentModels';
 import { PROCEDURAL_MODELS } from './proceduralModels';
 
@@ -143,6 +143,10 @@ describe('注册表完整性', () => {
       }
       if (s.filmGrain !== undefined) expect(typeof s.filmGrain).toBe('boolean');
     });
+  });
+  it('每个风格一张预览图（/create 选择页用）：public/style-previews/<style>.jpg，四个风格都有', () => {
+    expect(Object.keys(TREE_STYLE_PREVIEW).sort()).toEqual([...TREE_STYLES].sort());
+    for (const style of TREE_STYLES) expect(TREE_STYLE_PREVIEW[style], style).toBe(`/style-previews/${style}.jpg`);
   });
   it('GIFT_MODELS 三个都在 ORNAMENT_MODELS 里', () => {
     for (const m of GIFT_MODELS) expect(m in ORNAMENT_MODELS).toBe(true);

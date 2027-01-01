@@ -2,6 +2,7 @@
 // 上传照片走 @vercel/blob/client 的 upload（浏览器直传 Blob store），文件不经过我们的服务器中转。
 import { upload } from '@vercel/blob/client';
 import type { TreeData } from '../utils/treeData';
+import type { TreeStyle } from '../utils/treeStyles';
 
 /** 服务端回了非 2xx。message 就是 server/handlers 返回的错误码，调用方按 code / status 分支 */
 export class ApiError extends Error {
@@ -39,8 +40,13 @@ async function parse<T>(response: Response): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function createTree(): Promise<CreateTreeResult> {
-  return parse(await fetch('/api/trees', { method: 'POST', headers: { 'Content-Type': 'application/json' } }));
+/** 建一棵空树。style 给了就随 body 发出去（/create 进门先选风格）；不给就没有 body，服务端建成 classic。 */
+export async function createTree(style?: TreeStyle): Promise<CreateTreeResult> {
+  return parse(await fetch('/api/trees', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    ...(style ? { body: JSON.stringify({ style }) } : {}),
+  }));
 }
 
 /** 编辑器和新分享链接都需要读到刚落库的数据。 */

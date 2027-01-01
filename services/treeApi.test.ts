@@ -18,6 +18,15 @@ describe('treeApi', () => {
     expect(lastCall()[0]).toBe('/api/trees');
     expect(lastCall()[1].method).toBe('POST');
   });
+  it('createTree(style)：POST 带 JSON body { style }（/create 选风格）；不给 style 时没有 body，和老客户端一样', async () => {
+    vi.stubGlobal('fetch', respond(201, { tree, editKey: 'k' }));
+    await createTree('blue_ocean');
+    expect(lastCall()[1].method).toBe('POST');
+    expect(lastCall()[1].body).toBe(JSON.stringify({ style: 'blue_ocean' }));
+    expect(new Headers(lastCall()[1].headers).get('content-type')).toBe('application/json');
+    await createTree();
+    expect(lastCall()[1].body).toBeUndefined();
+  });
   it('getTree：没 key 不带 Authorization；有 key 带 Bearer', async () => {
     vi.stubGlobal('fetch', respond(200, { tree, etag: '"e1"' }));
     await getTree(tree.id);

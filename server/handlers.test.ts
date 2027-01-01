@@ -49,6 +49,33 @@ describe('POST /api/trees', () => {
     expect(stored.editKeyHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(stored)).not.toContain(body.editKey);
   });
+  // 方案 B：/create 进门先选风格——POST 的 body 带 style，建出来的树就按它渲染；非法 / 没有 body 照旧建成 classic（旧树没 style 字段就是 classic）
+  it('body { style } 是合法风格 → 201，tree.style 和 store 里存的都是它', async () => {
+    for (const style of ['classic', 'golden_gatsby', 'blue_ocean', 'pink_velvet']) {
+      const r = await routeApi(post({ headers: { Origin: ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ style }) }));
+      expect(r.status).toBe(201);
+      const body = await r.json();
+      expect(body.tree.style, style).toBe(style);
+      expect(fake.map.get(body.tree.id)!.tree.style, style).toBe(style);
+    }
+  });
+  it('body 的 style 非法 / 不是对象 / 不是 JSON / 空 body → 照旧 201、style undefined（容错：旧客户端和坏请求都还能建树）', async () => {
+    const cases: RequestInit[] = [
+      { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ style: 'neon' }) },
+      { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify('pink_velvet') },
+      { headers: { 'Content-Type': 'application/json' }, body: '{not json' },
+      { headers: { 'Content-Type': 'application/json' }, body: '' },
+      { body: '' },
+    ];
+    for (const init of cases) {
+      // post() 的 spread 是浅合并，headers 要自己并上 Origin（否则 403）
+      const r = await routeApi(post({ headers: { ...(init.headers as Record<string, string> | undefined), Origin: ORIGIN }, body: init.body }));
+      expect(r.status, JSON.stringify(init)).toBe(201);
+      const body = await r.json();
+      expect(body.tree.style, JSON.stringify(init)).toBeUndefined();
+      expect('style' in body.tree, JSON.stringify(init)).toBe(false);
+    }
+  });
 });
 
 // 历史记录没有分享策略字段，旧链接的兼容性要以该数据形状验证。

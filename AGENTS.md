@@ -7,7 +7,7 @@
 MerryChristmas：React 19 + TypeScript + Vite + React Three Fiber 的 3D 圣诞树网站，部署在 Vercel。两部分共用一个 3D 舞台：
 
 - **首页 `/`**：手势控制的粒子树。50,000 个粒子的 GPU 粒子云、螺旋光带、星尘、GLB 礼物和装饰球；MediaPipe 在浏览器里做手部关键点检测，按住画面也能散开。
-- **记忆树 `/create` → `/edit/<id>` → `/t/<id>`**：建一棵专属树、挂照片、写祝福，把观看链接发给朋友。数据在 Vercel Blob，API 是 Vercel Functions。
+- **记忆树 `/create` → `/edit/<id>` → `/t/<id>`**：`/create` 先选风格（四个风格的静态预览卡片），点中才建树、进编辑页挂照片写祝福，把观看链接发给朋友。数据在 Vercel Blob，API 是 Vercel Functions。
 
 ## 命令
 
@@ -43,6 +43,7 @@ styles/editor.css    编辑页专用样式，全部限定在 .editor-root 下
 server/              API 的全部逻辑 + 它的单测；本地 dev 和 Vercel Functions 共用
 api/                 Vercel Functions 薄壳：只把 routeApi 按方法名导出
 public/frames/       三款相框 PNG      public/models/  礼物和装饰的 GLB
+public/style-previews/  /create 选择页的四个风格预览图（600×720 jpg，静态截图）——改了风格外观要重拍：docs/Pink_Velvet_Handoff/checks/pv-verify/preview.cjs
 docs/                设计 doc 和实现计划——在 .gitignore 里，不进 git，只能从磁盘找
 docs/Pink_Velvet_Handoff/checks/pv-verify/   Pink Velvet 的视觉回归套件（截图 / 像素差异 / HEAD 零漂移比对 / 性能 / 切风格探针，README 有用法）
 ```
@@ -63,7 +64,7 @@ docs/Pink_Velvet_Handoff/checks/pv-verify/   Pink Velvet 的视觉回归套件�
 
 ## 架构要点
 
-**路由与密钥**：`parseRoute(pathname, hash)` 四选一——首页、`/create`、观看 `/t/<id>`、编辑 `/edit/<id>#k=<key>`。编辑密钥放 hash：不随请求发给服务器、不进访问日志；页面读到后立刻 `replaceState` 抹掉，并存进 localStorage（`merry:edit-key:<id>`）。
+**路由与密钥**：`parseRoute(pathname, hash)` 四选一——首页、`/create`、观看 `/t/<id>`、编辑 `/edit/<id>#k=<key>`。`/create` 是选择页：点风格才 `POST /api/trees`（body `{ style }`，服务端过 `isTreeStyle`、非法当 undefined 建成 classic；不带 body 的老客户端照旧），拿到 editKey 后 `replace` 到编辑页。编辑密钥放 hash：不随请求发给服务器、不进访问日志；页面读到后立刻 `replaceState` 抹掉，并存进 localStorage（`merry:edit-key:<id>`）。
 
 **观看链接与编辑链接**：`/t/<id>` 对任何人永远是观看页——hash 里带 `#k=` 也不认、不存。`/edit/<id>` 才进编辑器（没有 `#k=` 就读 localStorage，都没有就降级成观看页）。决策在纯函数 `resolveTreePageAccess` 里。
 
