@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createSeededRandom } from './seededRandom';
 import { generateTreeParticles, type ParticleKind } from './particleDistribution';
-import { buildTreePointAttributes, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
+import { buildTreePointAttributes, generateTreeParticleSource, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
 import { CLASSIC } from './treeStyles';
 import { VELVET_TREE_SHAPE, remapTreeY } from './treeShape';
 
@@ -172,6 +172,18 @@ describe('按风格给调色板', () => {
     const a = generateTreePointAttributes(100, 42);
     const b = generateTreePointAttributes(100, 42, CLASSIC.particles);
     expect(a.aColor).toEqual(b.aColor);
+  });
+  it('generateTreeParticleSource：粒子和属性一次生成、同一个 random 连续喂（和 generateTreePointAttributes 逐字节相同），给 Scene 让 TreePoints 和 spark 星芒共用同一份粒子', () => {
+    const src = generateTreeParticleSource(2000, 42, CLASSIC.particles, VELVET_TREE_SHAPE);
+    const via = generateTreePointAttributes(2000, 42, CLASSIC.particles, VELVET_TREE_SHAPE);
+    expect(src.particles).toHaveLength(2000);
+    expect(src.attrs.position).toEqual(via.position);
+    expect(src.attrs.aExplodeDir).toEqual(via.aExplodeDir);
+    expect(src.attrs.aColor).toEqual(via.aColor);
+    expect(src.attrs.aRandom).toEqual(via.aRandom);
+    // 粒子位置经 shape remap 后就是 attrs.position
+    expect(src.attrs.position[1]).toBeCloseTo(remapTreeY(src.particles[0].position[1], VELVET_TREE_SHAPE), 5);
+    expect(generateTreeParticleSource(100, 42).attrs).toEqual(generateTreeParticleSource(100, 42, CLASSIC.particles, undefined).attrs);
   });
   it('第四参 shape 透传给 buildTreePointAttributes（TreePoints 的主粒子云走这条）：y 范围被压进 [−6.868, 7.2]、颜色 / 相位不变', () => {
     const a = generateTreePointAttributes(2000, 42);

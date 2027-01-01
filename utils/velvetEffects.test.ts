@@ -4,6 +4,8 @@ import { generateTreeParticles, type TreeParticle } from './particleDistribution
 import { EXPLODE_MAX, EXPLODE_MIN, PARTICLE_COUNT } from './particleConstants';
 import { createSeededRandom } from './seededRandom';
 import { VELVET_TREE_SHAPE, remapTreePoint } from './treeShape';
+import { generateTreeParticleSource, type TreeParticleSource } from './particleAttributes';
+import { PINK_VELVET } from './treeStyles';
 import {
   generateVelvetFlares, generateVelvetGroundGlow, generateVelvetLights, generateVelvetPoints, generateVelvetRibbon,
   srgbToLinear, velvetLocal, type VelvetPoint,
@@ -252,47 +254,41 @@ describe('generateVelvetFlares', () => {
       explodeOk(core);
     }
   });
-  it('给树身粒子：324 + 树身 spark 数；多出来的都是 kind 2、位置 = 某个 branch 粒子经 remapTreePoint 的位置、r .012–.033、颜色 = 雾粉 / 粉白 ×.85', () => {
-    const particles = generateTreeParticles(4000, createSeededRandom(42));
-    const pts = generateVelvetFlares(createSeededRandom(3), particles, VELVET_TREE_SHAPE);
+  it('给树身粒子源（TreePoints 实际渲染的那份 particles + attrs）：324 + spark 星芒，星芒和它所在的粒子共用散开向量 / 相位 / 颜色——位置 = attrs.position、explodeDir = attrs.aExplodeDir、phase = aRandom.w、color = attrs.aColor × .85（散开时才会跟粒子云一起弹开）', () => {
+    const source = generateTreeParticleSource(4000, 42, PINK_VELVET.particles, VELVET_TREE_SHAPE);
+    const pts = generateVelvetFlares(createSeededRandom(3), source);
     expect(pts.length).toBeGreaterThan(324);
     expect(pts.slice(0, 324)).toStrictEqual(generateVelvetFlares(createSeededRandom(3)));
-    const branch = new Set(particles.filter((p) => p.kind === 'branch').map((p) => remapTreePoint(p.position, VELVET_TREE_SHAPE).join(',')));
-    let gold = 0, warm = 0;
+    const { attrs, particles } = source;
+    const indexOf = new Map<string, number>();
+    for (let i = 0; i < particles.length; i++) indexOf.set(`${attrs.position[i * 3]},${attrs.position[i * 3 + 1]},${attrs.position[i * 3 + 2]}`, i);
     for (const p of pts.slice(324)) {
       expect(p.kind).toBe(2);
-      expect(branch.has(p.position.join(','))).toBe(true);
+      const i = indexOf.get(p.position.join(','));
+      expect(i, `星芒 (${p.position}) 不在任何粒子上`).toBeDefined();
+      expect(particles[i!].kind).toBe('branch');
+      expect(p.explodeDir).toEqual([attrs.aExplodeDir[i! * 3], attrs.aExplodeDir[i! * 3 + 1], attrs.aExplodeDir[i! * 3 + 2]]);
+      expect(p.phase).toBe(attrs.aRandom[i! * 4 + 3]);
+      expect(p.color).toEqual([attrs.aColor[i! * 3] * 0.85, attrs.aColor[i! * 3 + 1] * 0.85, attrs.aColor[i! * 3 + 2] * 0.85]);
       expect(p.size).toBeGreaterThanOrEqual(0.012);
       expect(p.size).toBeLessThan(0.033);
-      if (p.color.every((c, i) => Math.abs(c - GOLD[i]) < 1e-12)) gold++;
-      else if (p.color.every((c, i) => Math.abs(c - WARM[i]) < 1e-12)) warm++;
-      else throw new Error(`spark 星芒颜色不是雾粉 / 粉白 ×.85：${p.color}`);
-      explodeOk(p);
     }
-    // 4000 粒子 × 80% branch × 平均 P(spark) ≈ .24 × .032 ≈ 25：两种色都在
-    expect(gold + warm).toBeGreaterThan(5);
-    expect(gold).toBeGreaterThan(0);
-    expect(warm).toBeGreaterThan(0);
   });
-  it('不给 remap：树身 spark 星芒留在默认粒子空间（= 粒子原坐标）', () => {
-    const particles = generateTreeParticles(2000, createSeededRandom(9));
-    const pts = generateVelvetFlares(createSeededRandom(3), particles);
-    const raw = new Set(particles.filter((p) => p.kind === 'branch').map((p) => p.position.join(',')));
-    expect(pts.length).toBeGreaterThan(324);
-    for (const p of pts.slice(324)) expect(raw.has(p.position.join(','))).toBe(true);
+  it('不给树身粒子源：只有 162 组的 324 个', () => {
+    expect(generateVelvetFlares(createSeededRandom(3))).toHaveLength(324);
   });
-  it('同 seed 逐项相等、不同 seed 不同；消耗次数 = 固定部分 + 4 × 粒子数 + 3 × spark 数（每个粒子固定抽 4 次，和种类划分无关）', () => {
-    const particlesA = generateTreeParticles(3000, createSeededRandom(1));
-    const particlesB = generateTreeParticles(3000, createSeededRandom(2));
-    expect(generateVelvetFlares(createSeededRandom(3), particlesA, VELVET_TREE_SHAPE)).toStrictEqual(generateVelvetFlares(createSeededRandom(3), particlesA, VELVET_TREE_SHAPE));
+  it('同 seed 逐项相等、不同 seed 不同；消耗次数 = 固定部分 + 4 × 粒子数（每个粒子固定抽 4 次判 spark / 出星芒 / 色 / 大小；星芒本身不再抽——散开向量 / 相位 / 颜色都来自粒子）', () => {
+    const sourceA = generateTreeParticleSource(3000, 1, PINK_VELVET.particles, VELVET_TREE_SHAPE);
+    const sourceB = generateTreeParticleSource(3000, 2, PINK_VELVET.particles, VELVET_TREE_SHAPE);
+    expect(generateVelvetFlares(createSeededRandom(3), sourceA)).toStrictEqual(generateVelvetFlares(createSeededRandom(3), sourceA));
     expect(generateVelvetFlares(createSeededRandom(3))).not.toEqual(generateVelvetFlares(createSeededRandom(4)));
     const FIXED = 162 * 10; // 每组：u / a / r 的 rand 3 次 + 核心 3 次 + 晕的粒径 1 次 + 晕 3 次
     const a = counting(10), b = counting(20), c = counting(30);
-    const outA = generateVelvetFlares(a.f, particlesA, VELVET_TREE_SHAPE);
-    const outB = generateVelvetFlares(b.f, particlesB, VELVET_TREE_SHAPE);
+    generateVelvetFlares(a.f, sourceA);
+    generateVelvetFlares(b.f, sourceB);
     generateVelvetFlares(c.f);
-    expect(a.count()).toBe(FIXED + 3000 * 4 + (outA.length - 324) * 3);
-    expect(b.count()).toBe(FIXED + 3000 * 4 + (outB.length - 324) * 3);
+    expect(a.count()).toBe(FIXED + 3000 * 4);
+    expect(b.count()).toBe(FIXED + 3000 * 4);
     expect(c.count()).toBe(FIXED);
   });
 });
@@ -305,9 +301,8 @@ describe('generateVelvetPoints', () => {
     expect(a).toStrictEqual(b);
     expect(a).not.toEqual(c);
     expect(new Set(a.map((p) => p.kind))).toEqual(new Set([1, 2, 4, 5]));
-    // 8050 光带 + 720 灯 + 960 地面 + 324 固定星芒 + 树身 spark 星芒（50000 粒子里抽）+ 2 顶星晕盘
-    expect(a.length).toBeGreaterThan(FIXED + 2);
-    expect(a.length).toBeLessThan(FIXED + 2 + 1500);
+    // 8050 光带 + 720 灯 + 960 地面 + 324 固定星芒 + 2 顶星晕盘；不给主粒子云就没有树身 spark 星芒（下一条例）
+    expect(a.length).toBe(FIXED + 2);
     expect(a.slice(0, 8050)).toStrictEqual(generateVelvetRibbon(createSeededRandom(2198 ^ 0x9e3779b9)));
     for (const p of a) for (const v of [...p.color, ...p.position, ...p.explodeDir, p.size, p.phase]) expect(Number.isFinite(v)).toBe(true);
   });
@@ -337,12 +332,21 @@ describe('generateVelvetPoints', () => {
     // kind 5 只出现在最后两个
     expect(withHalo.filter((p) => p.kind === 5)).toHaveLength(2);
   });
-  it('树身 spark 星芒用 PARTICLE_COUNT 个粒子抽样（和 TreePoints 同一个 count）', () => {
+  it('树身 spark 星芒：给了主粒子云的粒子源（TreePoints 那份、PARTICLE_COUNT 个粒子）才有，期望 ≈ 50000 × .8 × .24 × .032 ≈ 307（3σ ±30）；不给就只有 162 组', () => {
     expect(PARTICLE_COUNT).toBe(50000);
-    const pts = generateVelvetPoints(2198, { ...ALL_ON, starHalo: false });
+    const without = generateVelvetPoints(2198, { ...ALL_ON, starHalo: false });
+    expect(without.length).toBe(FIXED);
+    const tree = generateTreeParticleSource(PARTICLE_COUNT, 2198, PINK_VELVET.particles, VELVET_TREE_SHAPE);
+    const pts = generateVelvetPoints(2198, { ...ALL_ON, starHalo: false }, tree);
     const sparks = pts.length - FIXED;
-    // 期望值 ≈ 50000 × .8 × .24 × .032 ≈ 307；3σ 约 ±30
     expect(sparks).toBeGreaterThan(200);
     expect(sparks).toBeLessThan(450);
+    // 每颗星芒都落在某颗粒子上、散开向量和那颗粒子相同
+    const keys = new Map<string, number>();
+    for (let i = 0; i < PARTICLE_COUNT; i++) keys.set(`${tree.attrs.position[i * 3]},${tree.attrs.position[i * 3 + 1]},${tree.attrs.position[i * 3 + 2]}`, i);
+    for (const p of pts.slice(FIXED)) {
+      const i = keys.get(p.position.join(','))!;
+      expect(p.explodeDir).toEqual([tree.attrs.aExplodeDir[i * 3], tree.attrs.aExplodeDir[i * 3 + 1], tree.attrs.aExplodeDir[i * 3 + 2]]);
+    }
   });
 });

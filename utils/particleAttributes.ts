@@ -16,6 +16,20 @@ export interface TreePointAttributes {
   aRandom: Float32Array; // x 噪声相位、y 闪烁相位、z 粒径系数 0.5–1.5、w 散开延迟 0–1
 }
 
+/** 主粒子云的"粒子 + 属性"：粒子和属性用同一个 random 连续生成（和 generateTreePointAttributes 逐字节相同）。
+ *  Scene 持有它、传给 TreePoints 建几何，Pink Velvet 的 spark 星芒也从同一份粒子派生（共用散开向量 / 相位），散开时才会跟粒子云一起弹开 */
+export interface TreeParticleSource {
+  particles: TreeParticle[];
+  attrs: TreePointAttributes;
+}
+
+export function generateTreeParticleSource(count: number, seed: number, style: ParticleStyle = CLASSIC.particles, shape?: TreeShape): TreeParticleSource {
+  // 粒子独占一条随机序列，重建粒子几何时不会推进礼物或相框的布局。
+  const random = createSeededRandom(seed);
+  const particles = generateTreeParticles(count, random);
+  return { particles, attrs: buildTreePointAttributes(particles, random, style, shape) };
+}
+
 export function generateTreePointAttributes(count: number, seed?: number, style: ParticleStyle = CLASSIC.particles, shape?: TreeShape): TreePointAttributes {
   // 粒子独占一条随机序列，重建粒子几何时不会推进礼物或相框的布局。
   const random = seed === undefined ? Math.random : createSeededRandom(seed);

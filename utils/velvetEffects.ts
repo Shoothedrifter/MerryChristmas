@@ -5,10 +5,9 @@
 // 得到的就是 remap 之后的项目坐标（树 group 局部坐标，group 再整体下移 2）——光效的点直接用这个，不再 remapTreePoint。
 // 颜色：原型直接输出 sRGB 0–1、不做 tone mapping；项目的后期链是 SelectiveBloom + ACES，shader 里相加要在线性空间，所以这里把 sRGB 转成线性
 //（手写 sRGB EOTF，和 THREE.Color.setRGB(…, SRGBColorSpace) 一致；纯函数层不 import three）。
-import { EXPLODE_MAX, EXPLODE_MIN, PARTICLE_COUNT } from './particleConstants';
-import { generateTreeParticles, type TreeParticle } from './particleDistribution';
+import { EXPLODE_MAX, EXPLODE_MIN } from './particleConstants';
+import type { TreeParticleSource } from './particleAttributes';
 import { createSeededRandom } from './seededRandom';
-import { VELVET_TREE_SHAPE, remapTreePoint, type TreeShape } from './treeShape';
 import type { VelvetGlowStyle } from './treeStyles';
 // 顶星晕盘在 velvetStarGeometry.ts（和顶星几何放一起）；它反过来 import 这里的 srgbToLinear / velvetLocal——两边都只在函数体里用，循环引用安全
 import { velvetStarHaloPoints } from './velvetStarGeometry';
@@ -117,14 +116,12 @@ export function generateVelvetGroundGlow(random: () => number): VelvetPoint[] {
   return out;
 }
 
-// 树身 spark 星芒的两个色 = 原型 L200 的 tint.gold / tint.warmWhite（= PINK_VELVET.particles.palette 的 gold / warmWhite，六成雾粉四成粉白），乘 .85
-const SPARK_GOLD: RGB = [0xf9 / 255, 0xac / 255, 0xc9 / 255];
-const SPARK_WARM: RGB = [1, 0xf5 / 255, 0xf8 / 255];
-
 /** 星芒（原型 L287–292 + L201）：162 组 u = √rand 的暖白十字（核心 + 大晕，每第 0/4/8… 组亮度 ×.44）；
- *  给了 treeParticles 再加树身 spark 位置的十字——按原型的概率（枝条粒子、rand < .09 + .30·alongBranch 的 spark 里 3.2% 出星芒）独立抽一份，
- *  位置经 remapTreePoint(…, remap) 到 remap 后的空间（不给 remap 就留在默认粒子空间）。共 324 + spark 数 个 kind 2 */
-export function generateVelvetFlares(random: () => number, treeParticles?: readonly TreeParticle[], remap?: TreeShape): VelvetPoint[] {
+ *  给了树身粒子源（TreePoints 实际渲染的那份 particles + attrs，utils/particleAttributes.ts 的 generateTreeParticleSource）再加树身 spark 位置的十字——
+ *  按原型的概率（枝条粒子、rand < .09 + .30·alongBranch 的 spark 里 3.2% 出星芒）独立抽，但位置 / 散开向量 / 相位 / 颜色全部取自那颗粒子
+ *  （原型就是在遍历粒子时把星芒推到同一个位置、同一个 scatter 向量）——这样散开时星芒和它旁边的粒子云一起弹开，而不是各自飞。
+ *  共 324 + spark 数 个 kind 2 */
+export function generateVelvetFlares(random: () => number, tree?: TreeParticleSource): VelvetPoint[] {
   const out: VelvetPoint[] = [];
   for (let i = 0; i < 162; i++) {
     const u = Math.sqrt(random());
@@ -135,39 +132,47 @@ export function generateVelvetFlares(random: () => number, treeParticles?: reado
     push(out, p, mul([1, 0.8, 0.63], l), 0.007, 2, random);
     push(out, p, mul([0.5, 0.27, 0.34], l), 0.048 + random() * 0.047, 2, random);
   }
-  if (!treeParticles) return out;
-  // 每个粒子固定抽 4 次（是不是 spark / 出不出星芒 / 哪个色 / 多大），只对枝条粒子生效——消耗次数和粒子种类的随机划分无关
-  for (const particle of treeParticles) {
+  if (!tree) return out;
+  const { particles, attrs } = tree;
+  // 每个粒子固定抽 4 次（是不是 spark / 出不出星芒 / 多大 / 备用），只对枝条粒子生效——消耗次数和粒子种类的随机划分无关
+  for (let i = 0; i < particles.length; i++) {
     const sparkRoll = random();
     const flareRoll = random();
-    const tintRoll = random();
     const sizeRoll = random();
+    random();
+    const particle = particles[i];
     if (particle.kind !== 'branch') continue;
     if (sparkRoll >= 0.09 + 0.3 * particle.alongBranch || flareRoll >= 0.032) continue;
-    // 粒子坐标已经是项目空间（remapTreePoint 之后），不能再 local()
-    pushLocal(out, remapTreePoint(particle.position, remap), mul(tintRoll < 0.61 ? SPARK_GOLD : SPARK_WARM, 0.85), 0.012 + sizeRoll * 0.021, 2, random);
+    const i3 = i * 3;
+    out.push({
+      // attrs 的 position 已经是 remap 后的空间
+      position: [attrs.position[i3], attrs.position[i3 + 1], attrs.position[i3 + 2]],
+      // 颜色 = 这颗粒子的颜色 × .85（原型的 mul(col, .85)；attrs.aColor 已经是线性）
+      color: [attrs.aColor[i3] * 0.85, attrs.aColor[i3 + 1] * 0.85, attrs.aColor[i3 + 2] * 0.85],
+      size: 0.012 + sizeRoll * 0.021,
+      kind: 2,
+      phase: attrs.aRandom[i * 4 + 3],
+      explodeDir: [attrs.aExplodeDir[i3], attrs.aExplodeDir[i3 + 1], attrs.aExplodeDir[i3 + 2]],
+    });
   }
   return out;
 }
 
 // 每条流一个常数（互不相同的 32 位散列常数），和 seed 异或后播种：同一棵树每次打开光效一样，换 seed 全换；四组互不推进对方的流
-const STREAM = { ribbon: 0x9e3779b9, lights: 0x85ebca6b, ground: 0xc2b2ae35, flares: 0x27d4eb2f, tree: 0x165667b1 } as const;
+const STREAM = { ribbon: 0x9e3779b9, lights: 0x85ebca6b, ground: 0xc2b2ae35, flares: 0x27d4eb2f } as const;
 const ALL_ON: VelvetEffectGroups = { ribbon: true, flares: true, groundGlow: true, lightHalo: true, starHalo: true };
 const stream = (seed: number, key: number) => createSeededRandom((seed ^ key) >>> 0);
 
 /** 一棵树的全部光效点（顺序：光带 → 灯 → 地面碎光 → 星芒 → 顶星晕盘），各组独立 seed 流、同 seed 可重现；groups 按开关裁掉组，默认全开。
- *  树身 spark 星芒要一份粒子分布来抽样：这里单独一条流生成 PARTICLE_COUNT 个粒子——和 TreePoints 那份同分布、不同序列（TreePoints 的粒子在它自己的 useMemo 里，拿不出来）。
+ *  tree 是主粒子云的粒子源（Scene 生成、TreePoints 也在用）：给了才有树身 spark 星芒，且星芒和粒子共用散开向量 / 相位。
  *  顶星晕盘是固定两点、不消耗随机数，放最后 */
-export function generateVelvetPoints(seed: number, groups: VelvetEffectGroups = ALL_ON): VelvetPoint[] {
+export function generateVelvetPoints(seed: number, groups: VelvetEffectGroups = ALL_ON, tree?: TreeParticleSource): VelvetPoint[] {
   const out: VelvetPoint[] = [];
   const add = (pts: VelvetPoint[]) => { for (const p of pts) out.push(p); };
   if (groups.ribbon) add(generateVelvetRibbon(stream(seed, STREAM.ribbon)));
   if (groups.lightHalo) add(generateVelvetLights(stream(seed, STREAM.lights)));
   if (groups.groundGlow) add(generateVelvetGroundGlow(stream(seed, STREAM.ground)));
-  if (groups.flares) {
-    const particles = generateTreeParticles(PARTICLE_COUNT, stream(seed, STREAM.tree));
-    add(generateVelvetFlares(stream(seed, STREAM.flares), particles, VELVET_TREE_SHAPE));
-  }
+  if (groups.flares) add(generateVelvetFlares(stream(seed, STREAM.flares), tree));
   if (groups.starHalo) add(velvetStarHaloPoints());
   return out;
 }

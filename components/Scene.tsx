@@ -25,6 +25,8 @@ import type { PhotoFrame, TreeData } from '../utils/treeData';
 import { CLASSIC, type FloorReflectionStyle, type TreeStyleDefinition } from '../utils/treeStyles';
 import { generateLightStringParticles, lightStringPalette } from '../utils/lightStrings';
 import { generateVelvetPoints } from '../utils/velvetEffects';
+import { generateTreeParticleSource } from '../utils/particleAttributes';
+import { PARTICLE_COUNT } from '../utils/particleConstants';
 import * as THREE from 'three';
 
 interface SceneProps {
@@ -120,9 +122,15 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
   );
   // Pink Velvet 的光效点集（光带 / 灯 / 地面碎光 / 星芒 / 顶星晕盘）：风格填了 glow.velvet 才生成。各组用自己从 seed 派生的随机流（utils/velvetEffects.ts），
   // 同样不碰上面给 Ornaments 的 random；glow.velvet 是风格表里的稳定引用，切风格才重算
+  // 主粒子云的"粒子 + 属性"在这里生成一次：TreePoints 拿它建几何，Pink Velvet 的 spark 星芒也从同一份粒子派生（位置 / 散开向量 / 相位都取自那颗粒子，
+  // 散开时才会跟粒子云一起弹开——原型就是在遍历粒子时把星芒推到同一个位置的）。有树才有；首页（tree = undefined）TreePoints 自己生成、行为不变
+  const treeSource = useMemo(
+    () => (tree ? generateTreeParticleSource(PARTICLE_COUNT, tree.seed, treeStyle.particles, treeStyle.shape) : null),
+    [tree, treeStyle.particles, treeStyle.shape],
+  );
   const velvetPoints = useMemo(
-    () => (glow.velvet ? generateVelvetPoints(tree?.seed ?? 0, glow.velvet) : null),
-    [glow.velvet, tree?.seed],
+    () => (glow.velvet ? generateVelvetPoints(tree?.seed ?? 0, glow.velvet, treeSource ?? undefined) : null),
+    [glow.velvet, tree?.seed, treeSource],
   );
   return (
     <Canvas
@@ -150,7 +158,7 @@ export const Scene: React.FC<SceneProps> = ({ sharedState, tree, onSelectFrame, 
 
       {/* The Tree：粒子云用树局部坐标（y −7..7），整体下移 2 让树底落在 y = −9 的地面上 */}
       <group position={[0, -2, 0]}>
-        <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} shape={treeStyle.shape} />
+        <TreePoints sharedState={sharedState} seed={tree?.seed} particles={treeStyle.particles} shape={treeStyle.shape} source={treeSource ?? undefined} />
         {glow.lights && lightsPalette && lightPoints && (
           <TreePoints key="lights" sharedState={sharedState} seed={tree?.seed} particles={lightsPalette} points={lightPoints} size={glow.lights.size} />
         )}
