@@ -96,12 +96,14 @@ components/
   SpiralLights.tsx          Golden light ribbons that spiral around the tree
   StarDust.tsx              Three layers of background star dust (far, mid, near)
   Ornaments.tsx             28 gifts and 48 ornament balls placed by seed (GLB models from public/models)
-  TopStar.tsx               The glowing star on top
+  VelvetGifts.tsx           Pink Velvet only: procedural gift boxes as five instanced meshes (body / lid / ribbons / bow / contact shadow)
+  VelvetPoints.tsx          Pink Velvet only: one point cloud for the light ribbons, lights, floor glints, star flares and the top-star halo
+  TopStar.tsx               The star on top (Pink Velvet: faceted eight-point star, else an extruded glowing star)
   PhotoFrames.tsx           3D photo frames on the tree: photo + frame PNG composed into a canvas texture
   PointerInteraction.tsx    Press-and-hold input (mouse / touch) that works without a camera
   HandTracker.tsx           Requests the camera and starts the vision service
   UIOverlay.tsx             Landing page: title, start button, status and error messages
-  TreeTitle.tsx             Viewer title block: tree name / for / from
+  TreeTitle.tsx             Viewer title block: tree name / for / from (style-aware: Pink Velvet uses a pink-white gradient serif title)
   EditorGreeting.tsx        Editor title block
   ViewerHint.tsx            Bottom hint on the viewer, fades out after 5 s
   PhotoViewer.tsx           Lightbox for one photo (portaled to body)
@@ -122,12 +124,17 @@ services/
   editKeyStore.ts           Edit key in localStorage
   photoCompress.ts          Shrinks photos to JPEG in the browser before upload
   composePhotoFrame.ts      Composes photo + frame PNG into a canvas texture (no unit tests)
-shaders/                    GLSL sources as exported strings: simplex noise, tree points, spiral lights, star dust
+shaders/                    GLSL sources as exported strings: simplex noise, tree points, spiral lights, star dust;
+                            velvetPoints.ts = Pink Velvet's point shader (light effects + a tree-point variant with flicker and depth darkening)
 styles/editor.css           Editor-only styles, all scoped under .editor-root
 utils/                      Pure functions, all unit-tested: particle distribution / attributes / constants, spiral,
                             framing and view offset, star dust, ornaments, noise, seeded random, smoothing, pointer state;
                             tree data model and validation, routing and page access, frame slots, photo frame geometry,
-                            upload planning, deck order
+                            upload planning, deck order;
+                            tree styles (per-style numbers in one registry, plus optional style-specific fields);
+                            Pink Velvet only: treeShape (vertical remap of the whole tree), pinkVelvetGifts +
+                            velvetGiftGeometry (procedural gift layout / geometry), velvetEffects + velvetStarGeometry
+                            (light-effect point sets and the faceted top star from the prototype's formulas), hangerMaterial
 public/frames/              Three Christmas photo frame PNGs
 public/models/              Gift and ornament GLB models
 docs/                       Design docs and plans — git-ignored, not in the repository

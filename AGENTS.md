@@ -31,15 +31,20 @@ index.tsx / index.html / types.ts / metadata.json   React 入口、HTML 壳（Ta
 components/          页面、3D 组件和 DOM 组件（PascalCase .tsx，props interface 同文件）
 services/            前端逻辑：API 封装、自动保存、视觉服务、照片压缩、密钥存储、相框合成
 utils/               纯函数：数据模型与校验、路由、粒子 / 构图 / 相框几何……
-utils/treeStyles.ts  树风格注册表：每个风格的四层数值（粒子 / 装饰 / 灯光 / 自发光），渲染层只读它      utils/ornamentModels.ts  装饰 GLB 的 key → 文件名
+utils/treeStyles.ts  树风格注册表：每个风格的四层数值（粒子 / 装饰 / 灯光 / 自发光）+ 一批可选的专属字段（见「树风格」），渲染层只读它
+utils/ornamentModels.ts  装饰 GLB 的 key → 文件名
 utils/proceduralModels.ts  程序化挂件：key → 构建函数，归一化到最大边 1、原点在中心、正面 +Z
 utils/lightStrings.ts  灯串的粒子采样：贴粒子云表面绕树螺旋
-shaders/             GLSL 源码（.ts 里的模板字符串）
+utils/treeShape.ts   树形 remap：把粒子 / 相框 / 挂件 / 球的采样点映射到另一种纵向比例和水平半径（Pink Velvet 的树冠下沉靠它）
+utils/pinkVelvetGifts.ts / velvetGiftGeometry.ts / hangerMaterial.ts   Pink Velvet 的程序化礼盒：布局 → 单位盒几何 + 实例矩阵；挂件材质覆盖
+utils/velvetEffects.ts / velvetStarGeometry.ts   Pink Velvet 按原型公式生成的光效点集（光带 / 灯 / 地面碎光 / 星芒）和切面顶星几何 + 晕盘
+shaders/             GLSL 源码（.ts 里的模板字符串）；velvetPoints.ts 是 Pink Velvet 的点 shader（光效 + 树身粒子变体）
 styles/editor.css    编辑页专用样式，全部限定在 .editor-root 下
 server/              API 的全部逻辑 + 它的单测；本地 dev 和 Vercel Functions 共用
 api/                 Vercel Functions 薄壳：只把 routeApi 按方法名导出
 public/frames/       三款相框 PNG      public/models/  礼物和装饰的 GLB
 docs/                设计 doc 和实现计划——在 .gitignore 里，不进 git，只能从磁盘找
+docs/Pink_Velvet_Handoff/checks/pv-verify/   Pink Velvet 的视觉回归套件（截图 / 像素差异 / HEAD 零漂移比对 / 性能 / 切风格探针，README 有用法）
 ```
 
 改哪类东西先看哪：
@@ -51,6 +56,7 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 | 3D 舞台上的东西 | `components/Scene.tsx`、`components/TreeStage.tsx`（观看 / 编辑按 `variant` 分叉） |
 | 礼盒和挂件模型 | 修改 `public/models/*.glb` 后运行 `./scripts/build-mobile-models.sh`，从同一份原模型重建 `public/models/mobile/` 并一起提交。脚本里有跳过名单：产品方给的素材包自带 mobile 版的模型（Pink Velvet 的四个挂件，素材包在 `docs/differentTreeStyles/Pink_Velvet_Kit/`）不重建——镜球 simplify 减不动会让测试红、另三个会被静默换成减面版 |
 | 树的风格（颜色 / 配额 / 灯光 / 自发光） | `utils/treeStyles.ts`。加风格照设计 spec 的 §7.7（`docs/superpowers/specs/` 下）：注册表加一个四层填满的对象；用到新模型就走上一行 + `utils/ornamentModels.ts` 加一行；加程序化挂件 → `proceduralModels.ts` 加一个构建函数 + `PROCEDURAL_MODELS` 一行（不用跑 `build-mobile-models.sh`） |
+| Pink Velvet 专属的东西（礼盒 / 树形 / 光效 / 顶星 / 标题 / 构图 / 挂件材质） | 全部由 `PINK_VELVET` 里的可选字段门控：`ornaments.giftLayout` → `utils/pinkVelvetGifts.ts`（布局）→ `utils/velvetGiftGeometry.ts`（几何 + 矩阵）→ `components/VelvetGifts.tsx`；`shape` → `utils/treeShape.ts`；`glow.velvet` → `utils/velvetEffects.ts` → `shaders/velvetPoints.ts` → `components/VelvetPoints.tsx`；`topStar.facets` → `utils/velvetStarGeometry.ts` → `components/TopStar.tsx`；`hangers[].material` → `utils/hangerMaterial.ts` → `Ornaments.tsx`；`title` / `framing` / `filmGrain` → `TreeTitle` / `CameraFraming` / `TreeStage`。原型和目标图在 `docs/Pink_Velvet_Handoff/` |
 | API 行为 | `server/handlers.ts` 的 `routeApi`（按路径 + 方法分发）；`api/*.ts` 不写逻辑 |
 | 相框 | 几何在 `utils/photoFrameStyle.ts`，3D 在 `components/PhotoFrames.tsx`，DOM 在 `components/FramedPhotoDom.tsx`，三处共用一份几何 |
 | 粒子 / 构图的数值 | `utils/particleConstants.ts`（GLSL 通过模板字符串引用，改一处 shader 跟着变）、`utils/framing.ts` |
@@ -74,6 +80,11 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 **React 和 R3F 之间**：每帧要读的值走 `SharedState` ref（`types.ts`），不走 state——走 state 会让整个 React 树每秒重渲染 60 次。
 
 **树风格**：`TreeData.style?` → `resolveTreeStyle` → `TreeStyleDefinition` 四层（`particles` / `ornaments` / `lighting` / `glow`），数值全在 `utils/treeStyles.ts`；渲染层（`Scene` 及其子组件）只读风格对象、不读模块常量，加一个风格 = 加一个对象，不碰渲染组件。旧树没 `style` 字段就是 classic。传给渲染层的必须是注册表里的稳定引用（`resolveTreeStyle` 的返回值）——每次渲染新建的对象会让装饰布局每帧重算；`Scene` 的随机源在风格变化时重新播种，所以切风格只换外观、不改布局。
+
+**Pink Velvet 的专属行为**（高保真还原，对照 `docs/Pink_Velvet_Handoff/` 的原型）全部走 `TreeStyleDefinition` 的**可选字段门控**：`ornaments.giftLayout`（程序化礼盒）、`ornaments.ballAvoidBalls`（球互相避让）、`hangers[].anchors` / `hangers[].material`、`shape`（树形 remap）、`glow.velvet`（原型光效点集）、`topStar.facets`（切面顶星）、`particles.shader`（树身粒子变体）、`title` / `framing` / `filmGrain`。字段缺省时渲染层一行不改——**三个旧风格的代码路径、随机消耗和视觉效果是硬约束**。改 Pink Velvet 的东西时：
+- 默认路径的硬证据是 `docs/Pink_Velvet_Handoff/checks/pv-verify/layout-regress.mjs`（HEAD vs 工作区三风格逐字节 deepStrictEqual，期望 0 mismatch）+ 三风格截图 `png-diff`（噪声底：star 8–34%、scatter 9%、gifts 8%、full 2%）；**还要跑切风格路径**（编辑页 classic → pink_velvet → classic 的两个探针）——只测 fresh load 抓不到"React 复用实例"这类问题。
+- 原型的坐标系：原型先把粒子 remap 到 html 空间再摆装饰和光效，所以 `layout.json` 和光效公式里的 html 坐标经 `local(p) = [11x, −7 + 11(y + .685), 11z]` 得到的就是 remap 后的项目坐标，直接用，别再 remap。
+- 树身的 spark 星芒从 `Scene` 生成的主粒子源（`generateTreeParticleSource`）派生，和 TreePoints 共用散开向量 / 相位——改粒子生成时要保住这份共用。
 
 **分享卡片**：`vercel.json` 把 `/t/:id` rewrite 到 `/api/tree-page`，`server/treePage.ts` 读构建出来的 `index.html`、注入按树数据拼的 OG meta 后返回（带 s-maxage 缓存）；`/create`、`/edit/:id` rewrite 到 `index.html`。
 
@@ -120,5 +131,11 @@ docs/                设计 doc 和实现计划——在 .gitignore 里，不进
 - `index.html` 的 Tailwind 走 CDN、字体走 Google Fonts，页面要联网；Tailwind CDN 官方不推荐生产用。
 - 编辑页面板的 `backdrop-filter` + 滚动 + fixed canvas 在 Safari 上没目检过。
 - 改 `utils/treeStyles.ts`、`utils/treeData.ts` 或 `server/` 下任何文件会让 Vite dev server 重启——它们在 `vite.config.ts` 的 import 链上（config → `server/devApi` → `handlers` → `treeData` → `treeStyles`）。短时间内连续保存几次可能把 Vite 的依赖预构建弄坏：页面空白，Console 报 `504 (Outdated Optimize Dep)` 或 `R3F: Hooks can only be used within the Canvas component`（R3F 被加载了两份）。停掉 dev server、删 `node_modules/.vite/deps` 再起就好。
-- `treeStyles.ts` 不 import `ornaments.ts` / `particleAttributes.ts`（它们反过来从 `treeStyles.ts` 取默认值），否则循环引用。
+- **同一个项目目录跑多个 dev server 会互相删 `node_modules/.vite/deps`**（带 `--force` 的每次启动必删）：表现为反复 504、重起也撑不久。判据是 `lsof -nP -iTCP -sTCP:LISTEN` 里几个 node 进程的 cwd 都指向本项目。别 kill 别人的进程；要并行验证就用独立的 cacheDir 起（`npx vite --config node_modules/.pv-verify/vite.config.3002.mjs --port 3002 --strictPort`，config 内容见 `docs/Pink_Velvet_Handoff/checks/pv-verify/README.md`）。
+- `treeStyles.ts` 在 server 的 import 链上，它和它 import 的本地模块（`treeShape.ts`）import 要带 `.js` 后缀；`treeStyles.ts` 不 import `ornaments.ts` / `particleAttributes.ts` / `velvetEffects.ts`（它们反过来从 `treeStyles.ts` 取值），否则循环引用。`GIFT_SCATTER` 这类两条渲染路径共用的常量放 `utils/`，别让组件互相 import（`VelvetGifts ↔ Ornaments` 曾成环，还让 Ornaments.tsx 失去 Fast Refresh boundary）。
+- **后期链的 ACES 会把高亮去饱和**：原型的粉 [1,.62,.8] 不做 tone mapping，过 ACES 核心就发白。Pink Velvet 的点 shader 在输出前围绕 luma 做饱和度补偿（`VELVET_SATURATION` / `VELVET_STAR_TONE`），光效亮度靠 `glow.velvet.intensity`——调亮度前先用扫描线读像素对比目标图，别凭感觉拉 intensity。
+- `MeshPhysicalMaterial.prototype.copy` 从 `MeshStandardMaterial` 拷会崩（`clearcoatNormalScale` 等是 undefined）；`utils/hangerMaterial.ts` 用 `MeshStandardMaterial.prototype.copy.call` 搬公共字段再补 `PHYSICAL` define。GLB 的 `prepare` 只在首次加载跑一次、按 url 缓存，材质覆盖要在渲染层做（`useMemo` 派生 + dispose）。
+- `TopStar.tsx` 的两条分支（切面星 / Extrude 星）必须用不同的 `key`：同位置的 `<mesh>` 没 key 会被 React 复用实例，编辑页从 Pink Velvet 切回 classic 时几何被清空、星消失。
+- 点精灵的 `gl_PointSize` 有 GPU 上限（Apple 511、旧 Intel 255）：Pink Velvet 顶星晕盘最近缩放时要 600+ px，会被截紧；彻底解法是改成面向相机的 quad。
+- **变异测试只用 /tmp 副本**，别 `sed -i` 改仓库文件——有代理改了没还原过。
 - `.superpowers/` 是本地工作流状态目录，不进 git。
