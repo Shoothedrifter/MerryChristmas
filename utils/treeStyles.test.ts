@@ -13,6 +13,19 @@ const PEARL_SNOW_MATERIAL = { roughness: 0.3, metalness: 0.2, clearcoat: 1, clea
 const BLUSH_CRYSTAL_MATERIAL = { transmission: 0.85, roughness: 0.12, thickness: 0.6, ior: 1.45, opacity: 0.9 };
 const MIRROR_PEONY_MATERIAL = { metalness: 1, roughness: 0.06, envMapIntensity: 1.6 };
 
+it.each([
+  ['classic', 256, 0.03],
+  ['golden_gatsby', 256, 0.03],
+  ['blue_ocean', 512, 0.03],
+  ['pink_velvet', undefined, undefined],
+] as const)('%s 开启装饰球互避并使用该风格的采样和漂移设置', (id, attempts, drift) => {
+  const { ornaments } = TREE_STYLE_DEFS[id];
+  expect(ornaments.ballAvoidBalls).toBe(true);
+  expect(ornaments.ballPlacementAttempts).toBe(attempts);
+  expect(ornaments.ballDrift).toBe(drift);
+  expect(ornaments.ballFallback).toBe(id === 'pink_velvet' ? 'leastConflict' : undefined);
+});
+
 describe('注册表完整性', () => {
   it('每个风格的 id 和 key 一致、name 非空、显示名表覆盖全部 key', () => {
     for (const id of TREE_STYLES) {
@@ -90,8 +103,7 @@ describe('注册表完整性', () => {
         if (m.side !== undefined) expect([0, 1, 2], `${h.model}.side`).toContain(m.side);
       }
     });
-    // 高保真阶段的三个可选字段：只有不依赖旧布局的风格才能填（会改 random 消耗），填了就要自洽
-    it('anchors 若有：条数 ≤ 该类 count、每条是三个有限数（树局部坐标）；giftLayout 若有则 giftRibbons 两项都是 hex；ballAvoidBalls 若有是 boolean', () => {
+    it('anchors 若有：条数 ≤ 该类 count、每条是三个有限数（树局部坐标）；giftLayout 若有则 giftRibbons 两项都是 hex', () => {
       for (const h of s.ornaments.hangers) {
         if (h.anchors === undefined) continue;
         expect(h.anchors.length).toBeLessThanOrEqual(h.count);
@@ -108,7 +120,6 @@ describe('注册表完整性', () => {
         expect(s.ornaments.giftRibbons).toHaveLength(2);
         for (const hex of s.ornaments.giftRibbons!) expect(hex).toMatch(HEX);
       }
-      if (s.ornaments.ballAvoidBalls !== undefined) expect(typeof s.ornaments.ballAvoidBalls).toBe('boolean');
       // shape 若有：四个有限数、树干底 < 树冠底 < 树冠顶、水平缩放在 (0.5, 2)；有 anchors 的风格必须有 shape（锚点坐标就是 remap 后空间的）
       if (s.shape !== undefined) {
         for (const v of Object.values(s.shape)) expect(Number.isFinite(v), `shape (${JSON.stringify(s.shape)}) 有非有限数`).toBe(true);
@@ -324,15 +335,12 @@ describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板 + 高保真
       [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
     ]);
   });
-  // 高保真阶段的三个开关只有 Pink Velvet 填：程序化盒体（components/VelvetGifts.tsx）、缎带 [常规, 交替]、球互相避让
-  it('高保真开关：giftLayout velvet、缎带 #FFE2C6 / #C55C82、ballAvoidBalls 开——其他三个风格都不填', () => {
+  it('只有 Pink Velvet 使用程序化礼盒、专属缎带和构图锚点', () => {
     expect(s.ornaments.giftLayout).toBe('velvet');
     expect(s.ornaments.giftRibbons).toEqual(['#FFE2C6', '#C55C82']);
-    expect(s.ornaments.ballAvoidBalls).toBe(true);
     for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
       expect(TREE_STYLE_DEFS[id].ornaments.giftLayout).toBeUndefined();
       expect(TREE_STYLE_DEFS[id].ornaments.giftRibbons).toBeUndefined();
-      expect(TREE_STYLE_DEFS[id].ornaments.ballAvoidBalls).toBeUndefined();
       for (const h of TREE_STYLE_DEFS[id].ornaments.hangers) expect(h.anchors).toBeUndefined();
     }
   });

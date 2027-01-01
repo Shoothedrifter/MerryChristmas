@@ -2,6 +2,9 @@ import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TIER_COUNT, getTierParams, sampleBranchPoint } from './particleDistribution';
 import { remapTreePoint, type TreeShape } from './treeShape';
 import {
+  buildBallFlight, flightNoiseLimit, hasFlightClearance, reserveBallFlight, scatterProgress, scatterYaw, type BallFlight,
+} from './ballFlight';
+import {
   DELAY_SPREAD,
   EXPLODE_MAX,
   EXPLODE_MIN,
@@ -9,7 +12,6 @@ import {
   NOISE_FLOW,
   NOISE_GAIN,
   NOISE_SCALE,
-  SWIRL_PER_UNIT_Y,
 } from './particleConstants';
 import { snoise } from './noise';
 import { CLASSIC, type BallFinish, type BallSpec, type HangerStyle, type OrnamentStyle } from './treeStyles';
@@ -164,7 +166,11 @@ export function sampleBranchSpot(alongMin: number, alongMax: number, random: () 
   }
   const branchCount = getTierParams(tier).branchCount;
   const branch = Math.min(branchCount - 1, Math.floor(random() * branchCount));
-  const p = remapTreePoint(sampleBranchPoint(tier, branch, lerp(alongMin, alongMax, random())), shape);
+  return branchSpotAt(tier, branch, lerp(alongMin, alongMax, random()), shape);
+}
+
+function branchSpotAt(tier: number, branch: number, along: number, shape?: TreeShape): BranchSpot {
+  const p = remapTreePoint(sampleBranchPoint(tier, branch, along), shape);
   // 沿水平方向向外推；枝轴正好在树干上时随便给个方向（水平缩放不改径向方向，outward 不受 shape 影响）
   const horizontalLength = Math.hypot(p[0], p[2]);
   const hx = horizontalLength < 1e-6 ? 1 : p[0] / horizontalLength;
@@ -231,6 +237,8 @@ export interface OrnamentBall {
   finish: BallFinish;
   /** sRGB 十六进制，渲染层 new THREE.Color(hex) */
   hex: string;
+  /** 仅需要约束飞散轨迹的球有这份初始化结果。 */
+  scatter?: ScatterOptions;
 }
 
 // 球心到挂件中心的最小距离：挂件半宽 + 该风格里最大的球半径（各项 size[1] 的最大值，没填 size 的用 ballRadius[1]）。
@@ -252,7 +260,7 @@ export function generateOrnamentBalls(
   // 配额表固定比例，展开后打乱再按序分配，保证每次各色的数量一致
   const palette = shuffle(balls.flatMap((b) => Array.from({ length: b.count }, () => b)), random);
   const clearance = ballClearance(balls, ballRadius);
-  if (options.avoidBalls) return placeBallsAvoidingBalls(palette, ballCount, ballRadius, avoid, clearance, options.tries ?? BALL_SPOT_TRIES, random, options.shape);
+  if (options.avoidBalls) return placeBallsAvoidingBalls(palette, ballCount, ballRadius, avoid, clearance, options, random);
   const out: OrnamentBall[] = [];
   for (let i = 0; i < ballCount; i++) {
     const spec = palette[i];
@@ -268,21 +276,38 @@ export function generateOrnamentBalls(
   return out;
 }
 
-// ─── 球互相避让（Pink Velvet 专属路径，风格表 ballAvoidBalls 门控）───
-// 默认路径的球只避挂件、球和球之间会穿插；这条路径把已放入的球也当障碍：放入即登记、按各自半径保持距离。
-// 它的半径 / 位置顺序和默认路径对调（先知道球多大才能算避让距离），所以 random 消耗不一样——只能给不依赖旧布局的风格开
+// ─── 球互相避让：先抽半径，再在同一张占用表上找空位 ───
 export interface BallCollisionOptions {
   /** 开启互相避让；不填 / false 走默认路径，代码路径、消耗、返回值一字不改 */
   avoidBalls?: boolean;
   /** 位置候选最多重采样几次（不含第一个候选）；不填 = BALL_SPOT_TRIES */
   tries?: number;
+  /** Pink Velvet 需要重现原来的最小冲突候选。 */
+  fallback?: OrnamentStyle['ballFallback'];
+  /** 为球的漂移预留净空，并检查整个散开和复原过程。 */
+  drift?: number;
   /** 树形 remap（风格的 shape）；不填 = 默认形状。两条路径都认它，默认路径不传就是 undefined */
   shape?: TreeShape;
 }
 // 两球之间除 r1 + r2 之外再留的呼吸余量：球贴着球看着像粘成一团，留一点缝
 export const BALL_BREATHING = 0.08;
-// 候选重采样上限。默认路径的 16 次是"尽力而为、撞上就算"；这里要多留余量给最小冲突搜索（全部失败才取最小的），所以给 64
+// Pink Velvet 的历史重采样次数。
 export const BALL_SPOT_TRIES = 64;
+
+function findFreeBallSpot(isFree: (position: BranchSpot['position']) => boolean, shape?: TreeShape): BranchSpot {
+  // 仍在原有枝条外侧 75%–95% 取点。先扫所有枝的中心，再向两侧细分，无需再推进随机流。
+  for (const fraction of [0.5, 0, 1, 0.25, 0.75, 0.125, 0.375, 0.625, 0.875]) {
+    const along = lerp(BALL_ALONG_MIN, BALL_ALONG_MAX, fraction);
+    for (let tier = 0; tier < TIER_COUNT; tier++) {
+      const { branchCount } = getTierParams(tier);
+      for (let branch = 0; branch < branchCount; branch++) {
+        const spot = branchSpotAt(tier, branch, along, shape);
+        if (isFree(spot.position)) return spot;
+      }
+    }
+  }
+  throw new RangeError('当前枝位无法容纳指定数量和尺寸的装饰球');
+}
 
 function placeBallsAvoidingBalls(
   palette: readonly BallSpec[],
@@ -290,11 +315,13 @@ function placeBallsAvoidingBalls(
   ballRadius: readonly [number, number],
   avoid: ReadonlyArray<readonly [number, number, number]>,
   clearance: number,
-  tries: number,
+  options: BallCollisionOptions,
   random: () => number,
-  shape?: TreeShape,
 ): OrnamentBall[] {
+  const { tries = BALL_SPOT_TRIES, shape, fallback, drift } = options;
   const out: OrnamentBall[] = [];
+  const flights: BallFlight[] = [];
+  const travel: [number, number, number] = [0, 0, 0];
   // 候选的冲突量 = 所有障碍里"要求距离 − 实际距离"的最大值：≤ 0 就是干净的，> 0 就是没让开（越大越糟）
   const conflictOf = (position: readonly [number, number, number], radius: number, placed: readonly OrnamentBall[]): number => {
     let worst = 0;
@@ -306,20 +333,38 @@ function placeBallsAvoidingBalls(
     const spec = palette[i];
     // 先抽半径：避让距离要知道这个球多大。每球仍然只消耗一次 random 取半径
     const radius = lerp(spec.size?.[0] ?? ballRadius[0], spec.size?.[1] ?? ballRadius[1], random());
-    // 最小冲突搜索：第一个候选不算重采样，之后最多再试 tries 次，一旦干净立刻停；
-    // 全失败就取冲突最小的那个候选，不再"最后一次算数"——最后一个候选可能正好叠在别的球上
+    let flight: BallFlight | undefined;
+    const candidateConflict = (position: BranchSpot['position']): number => {
+      const conflict = conflictOf(position, radius, out);
+      if (conflict > 0 || drift === undefined) return conflict;
+      const [x, y, z] = position;
+      scatterTravel(x, y, z, undefined, travel);
+      const candidate = buildBallFlight(position, travel, scatterDelay(x, y, z), radius);
+      if (!hasFlightClearance(candidate, flights, drift)) return Infinity;
+      flight = candidate;
+      return 0;
+    };
+    // 首个合格候选直接使用。保留冲突最小的候选，供需要复现旧布局的风格使用。
     let best = sampleBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, random, shape);
-    let bestConflict = conflictOf(best.position, radius, out);
+    let bestConflict = candidateConflict(best.position);
     for (let resamples = 0; bestConflict > 0 && resamples < tries; resamples++) {
       const candidate = sampleBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, random, shape);
-      const conflict = conflictOf(candidate.position, radius, out);
+      const conflict = candidateConflict(candidate.position);
       if (conflict < bestConflict) {
         best = candidate;
         bestConflict = conflict;
       }
     }
+    if (bestConflict > 0 && (fallback !== 'leastConflict' || drift !== undefined)) {
+      best = findFreeBallSpot((position) => candidateConflict(position) === 0, shape);
+    }
     // 放入即登记：后面的球把它当障碍
-    out.push({ position: best.position, radius, finish: spec.finish, hex: spec.hex });
+    const ball: OrnamentBall = { position: best.position, radius, finish: spec.finish, hex: spec.hex };
+    if (flight) {
+      reserveBallFlight(flight, flights);
+      ball.scatter = { drift, noiseLimits: flight.noiseLimits };
+    }
+    out.push(ball);
   }
   return out;
 }
@@ -434,6 +479,7 @@ export const hash01 = (x: number, y: number, z: number): number => {
 export interface ScatterOptions {
   up?: number; // 替换方向的 y 分量（默认 0.2y，但不取负）。礼物在树底，要往上抬一点
   drift?: number; // 静止时的噪声幅度，默认 NOISE_BASE（和粒子一样一直在飘）；传 0 则静止时不动（礼物放在地上，不漂）
+  noiseLimits?: Float64Array; // 仅装饰球使用，各展开进度的安全漂移长度在生成布局时算好
 }
 
 // 礼物的散开参数：GLB 礼物（components/Ornaments.tsx）和 Pink Velvet 的程序化礼盒（components/VelvetGifts.tsx）共用这一份。
@@ -444,6 +490,29 @@ export interface ScatterPose {
   yaw: number; // 绕树轴的螺旋角（弧度），调用方乘在自身旋转外面
 }
 
+function scatterDelay(x: number, y: number, z: number): number {
+  return hash01(x + 13.1, y + 7.7, z + 3.3) * DELAY_SPREAD;
+}
+
+// 规划和渲染共用同一条原始轨迹，否则布局留出的净空与实际运动不符。
+function scatterTravel(x: number, y: number, z: number, up: number | undefined, out: [number, number, number]): void {
+  const dist = EXPLODE_MIN + hash01(x, y, z) * (EXPLODE_MAX - EXPLODE_MIN);
+  let dx = x;
+  // 树底下方的装饰不往下飞：粒子穿到地面下面看不见，装饰是实体的，会看到半个球嵌在地面里（地面在树局部 y = -7）
+  let dy = Math.max(up ?? 0.2 * y, 0);
+  let dz = z;
+  if (Math.hypot(dx, dz) < 1e-6) {
+    const angle = 2 * Math.PI * hash01(y, z, x);
+    dx = Math.cos(angle);
+    dy = 0;
+    dz = Math.sin(angle);
+  }
+  const len = Math.hypot(dx, dy, dz);
+  out[0] = (dx / len) * dist;
+  out[1] = (dy / len) * dist;
+  out[2] = (dz / len) * dist;
+}
+
 // 把 base（树局部坐标）按展开程度 expansion、时刻 time 散开，位置写进 out
 export function scatterPose(
   base: readonly [number, number, number],
@@ -452,39 +521,33 @@ export function scatterPose(
   out: [number, number, number],
   options: ScatterOptions = {},
 ): ScatterPose {
-  const delay = hash01(base[0] + 13.1, base[1] + 7.7, base[2] + 3.3) * DELAY_SPREAD;
-  const e = Math.min(1, Math.max(0, (Math.max(0, expansion) - delay) / (1 - DELAY_SPREAD)));
-  const es = e * e * (3 - 2 * e);
-  // ① 飞散
-  const dist = EXPLODE_MIN + hash01(base[0], base[1], base[2]) * (EXPLODE_MAX - EXPLODE_MIN);
-  let dx = base[0];
-  // 树底下方的装饰不往下飞：粒子穿到地面下面看不见，装饰是实体的，会看到半个球嵌在地面里（地面在树局部 y = -7）
-  let dy = Math.max(options.up ?? 0.2 * base[1], 0);
-  let dz = base[2];
-  if (Math.hypot(dx, dz) < 1e-6) {
-    const angle = 2 * Math.PI * hash01(base[1], base[2], base[0]);
-    dx = Math.cos(angle);
-    dy = 0;
-    dz = Math.sin(angle);
-  }
-  const len = Math.hypot(dx, dy, dz);
-  const px = base[0] + (dx / len) * dist * es;
-  let py = base[1] + (dy / len) * dist * es;
-  const pz = base[2] + (dz / len) * dist * es;
+  const [x, y, z] = base;
+  const es = scatterProgress(expansion, scatterDelay(x, y, z));
+  scatterTravel(x, y, z, options.up, out);
+  const px = x + out[0] * es;
+  const py = y + out[1] * es;
+  const pz = z + out[2] * es;
   // ② 噪声漂移（幅度随散开程度放大）
-  const nx = base[0] * NOISE_SCALE;
-  const ny = base[1] * NOISE_SCALE + time * NOISE_FLOW;
-  const nz = base[2] * NOISE_SCALE;
-  const amp = (options.drift ?? NOISE_BASE) + es * NOISE_GAIN;
-  const qx = px + snoise(nx, ny, nz) * amp;
-  py += snoise(nx + 31.7, ny + 31.7, nz + 31.7) * amp;
-  const qz = pz + snoise(nx + 74.3, ny + 74.3, nz + 74.3) * amp;
+  const nx = x * NOISE_SCALE;
+  const ny = y * NOISE_SCALE + time * NOISE_FLOW;
+  const nz = z * NOISE_SCALE;
+  const noiseX = snoise(nx, ny, nz);
+  const noiseY = snoise(nx + 31.7, ny + 31.7, nz + 31.7);
+  const noiseZ = snoise(nx + 74.3, ny + 74.3, nz + 74.3);
+  let amp = (options.drift ?? NOISE_BASE) + es * NOISE_GAIN;
+  if (options.noiseLimits) {
+    const limit = flightNoiseLimit(options.noiseLimits, expansion);
+    const length = Math.hypot(noiseX, noiseY, noiseZ);
+    if (length * amp > limit) amp = limit / length;
+  }
+  const qx = px + noiseX * amp;
+  const qz = pz + noiseZ * amp;
   // ③ 螺旋
-  const yaw = es * 2 * Math.PI * base[1] * SWIRL_PER_UNIT_Y;
+  const yaw = scatterYaw(y, es);
   const c = Math.cos(yaw);
   const s = Math.sin(yaw);
   out[0] = qx * c - qz * s;
-  out[1] = py;
+  out[1] = py + noiseY * amp;
   out[2] = qx * s + qz * c;
   return { yaw };
 }

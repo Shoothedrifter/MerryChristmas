@@ -220,9 +220,7 @@ const HangerMesh: React.FC<HangerMeshProps> = ({ part, model, finish, material, 
 // 按风格的 ornaments 渲染：树底的礼物盒（GIFT_MODELS 三种模型 × gifts 表的包装纸变体）、枝上的装饰球（balls 配额表）、
 // hangers 表里每一类挂件一个模型。每个 GLB primitive 一个 instancedMesh，挂在带 position=[0, -2, 0] 偏移的树 group 里，用树局部坐标。
 // 实例矩阵每帧重写：位置跟着展开程度和粒子云一起散开，静止时也在同一个噪声场里漂。
-// Pink Velvet 按 ornaments.giftLayout === 'velvet' 分叉：礼盒不走 GLB、交给 VelvetGifts（程序化单位盒 + 实例矩阵），
-// 三个礼物 GLB 不下载；挂件的占用表先装相框位再往里追加、装饰球整张表都避开且球和球互相避让。分叉全走风格表的可选字段，
-// 三个老风格不填，下面的代码路径、random 消耗和 HEAD 一字不改
+// Pink Velvet 的 giftLayout 选择程序化礼盒和带相框位的挂件占用表。球体互避由独立的 ballAvoidBalls 控制。
 export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math.random, avoid = NO_AVOID, modelDirectory, ornaments = CLASSIC.ornaments, preloadHangers = false, shape }) => {
   // scene.environment 是 drei Environment 在 useLayoutEffect 里写进来的（Scene 把 <Environment> 排在 Ornaments 前面）。
   // 这里在渲染时读、不订阅：挂件 GLB 是异步加载的，材质覆盖在 parts 到位（effect 之后）才派生，那时 environment 一定已经写好
@@ -306,9 +304,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
     () => papers.map((variants, m) => variants.map((_, v) => gifts.filter((g) => g.model === m && g.variant === v))),
     [gifts, papers],
   );
-  // 装饰球避开挂件和相框；两种模型精度共用同一份布局。
-  // 默认路径（velvet = false）和原来逐字等价：occupied 不传（undefined 触发默认参数）、球的 avoid = 挂件位 + avoid、第六参 undefined。
-  // Pink Velvet：occupied 先装相框位，generateTreeHangers 往里追加挂件位和锚点挂件正前方的 guard 点，装饰球整张表都避开
+  // 先固定相框和挂件，再放全部装饰球，最后按材质分组。Pink Velvet 额外保留锚点正前方的占用点。
   const { ballsByFinish, hangerGroups } = useMemo(() => {
     // readonly 元组 spread 出来还是 readonly 元组，generateTreeHangers 要往表里 push，转成可变元组（运行时本来就是普通数组）
     const occupied = velvet ? ([...avoid] as [number, number, number][]) : undefined;
@@ -320,7 +316,10 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       ornaments.balls,
       ornaments.ballCount,
       ornaments.ballRadius,
-      velvet ? { avoidBalls: true, shape } : undefined,
+      {
+        avoidBalls: ornaments.ballAvoidBalls, tries: ornaments.ballPlacementAttempts,
+        fallback: ornaments.ballFallback, drift: ornaments.ballDrift, shape,
+      },
     );
     return { hangerGroups, ballsByFinish: groupBallsByFinish(finish ? all.map((ball) => lacquerBall(finish, ball)) : all) };
   }, [random, avoid, ornaments, velvet, shape, finish]);
@@ -389,7 +388,7 @@ export const Ornaments: React.FC<OrnamentsProps> = ({ sharedState, random = Math
       self.identity();
       list.forEach((b, i) => {
         scale.setScalar(b.radius);
-        write([mesh], i, b.position);
+        write([mesh], i, b.position, 0, b.scatter);
       });
     };
     for (const f of BALL_FINISHES) writeBalls(ballRefs[f].current, ballsByFinish[f]);

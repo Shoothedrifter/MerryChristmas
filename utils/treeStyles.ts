@@ -115,8 +115,14 @@ export interface OrnamentStyle {
   giftLayout?: 'velvet';
   /** 程序化礼盒的缎带色 [常规, 交替]，giftLayout = 'velvet' 时用 */
   giftRibbons?: readonly [string, string];
-  /** 装饰球之间互相避让：放入即登记、按各自半径保持距离、重采样耗尽时取冲突最小的候选。会改变 random 消耗，只能给不依赖旧布局的风格开 */
+  /** 已放置的球按各自半径占位，各材质共用同一张表。 */
   ballAvoidBalls?: boolean;
+  /** 第一个候选之外的随机重采样次数。 */
+  ballPlacementAttempts?: number;
+  /** 保留 Pink Velvet 在随机候选耗尽时的历史布局，其他风格继续搜索空位。 */
+  ballFallback?: 'leastConflict';
+  /** 只覆盖装饰球的待机漂移幅度。 */
+  ballDrift?: number;
 }
 
 /** Environment 里的一块 Lightformer；position / scale 要直接传给 R3F prop，所以是 mutable tuple */
@@ -247,6 +253,9 @@ export const CLASSIC: TreeStyleDefinition = {
   ornaments: {
     // ornaments.ts 的 BALL_COUNT + BALL_COLORS / BALL_RADIUS_MIN / MAX；色值在 Ornaments.tsx 的 BALL_COLORS
     ballCount: 48,
+    ballAvoidBalls: true,
+    ballPlacementAttempts: 256,
+    ballDrift: 0.03,
     ballRadius: [0.16, 0.28],
     balls: [
       { finish: 'metal', hex: '#FFD700', count: 20 }, { finish: 'metal', hex: '#D4D7DE', count: 7 },
@@ -309,6 +318,9 @@ export const GOLDEN_GATSBY: TreeStyleDefinition = {
   },
   ornaments: {
     ballCount: 48,
+    ballAvoidBalls: true,
+    ballPlacementAttempts: 256,
+    ballDrift: 0.03,
     ballRadius: [0.16, 0.28],
     // 亮金 / 古金 / 铜 / 亮面香槟 / 哑光金 / 古铜——亮哑混搭
     balls: [
@@ -372,6 +384,9 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
   },
   ornaments: {
     ballCount: 48,
+    ballAvoidBalls: true,
+    ballPlacementAttempts: 512,
+    ballDrift: 0.03,
     // 默认是小球；宝蓝 / 青 / 银三种 metal 球各自带 size，是明显更大的大球（避让距离按各自 size 算，见 ballClearance）
     ballRadius: [0.14, 0.24],
     balls: [
@@ -431,8 +446,7 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
 // Pink Velvet（原型 docs/differentTreeStyles/Pink_Velvet_Kit/，参考照片 pinkVelvet.jpg——面包店橱窗的真树）：
 // 墨绿带青的树身、雾粉闪点、粉色双股光带 + 冰蓝细灯（一起顶替参考图的银粉毛条）、粉白八角星、丝绒大结 / 珍珠雪花 / 透明小结 / 镜球。
 // 数值基于 kit 的第一版（spec §7.3）；浏览器里对着 Pink_Velvet.png 调过的只有 lighting.lightformers 四块矩形面板的高度（见那边的注释）。
-// 高保真还原阶段 A（docs/Pink_Velvet_Handoff）只给这个风格开了三个可选开关：大结的构图锚点 anchors、程序化礼盒 giftLayout、球互相避让 ballAvoidBalls——
-// 它们都会改 random 消耗，classic / Gatsby / Ocean 不填、布局一字不变。
+// 高保真还原阶段 A（docs/Pink_Velvet_Handoff）引入大结的构图锚点、程序化礼盒和球体避让。
 // 阶段 D 再开两个：particles.shader 'velvet'（树身粒子的着色器变体）、glow.velvet（光带 / 灯 / 地面碎光 / 星芒走 VelvetPoints）——
 // 都只分叉渲染层、不改 random 消耗；光效用自己派生的 seed 流（utils/velvetEffects.ts），不碰 Scene 给 Ornaments 的那条 random
 // 阶段 E 再开两个：glow.topStar.facets 'velvet'（顶星换原型的切面双锥 + 纯色面片）、glow.topStar.halo（+ glow.velvet.starHalo，两个晕盘点）——
@@ -484,8 +498,9 @@ export const PINK_VELVET: TreeStyleDefinition = {
     //（原型 band = i % 3 === 1 ? '#C55C82' : '#FFE2C6'）；布局在 utils/pinkVelvetGifts.ts、渲染在 components/VelvetGifts.tsx
     giftLayout: 'velvet',
     giftRibbons: ['#FFE2C6', '#C55C82'],
-    // 球互相避让：原型 place 对球和挂件用同一张占用表、按各自半径让开；默认路径的球只避挂件、球和球之间会穿插
+    // 保留原来的 64 次重采样及候选选择，已有种子的布局和随机流才能完全复现。
     ballAvoidBalls: true,
+    ballFallback: 'leastConflict',
     // 顺序 = 摆放顺序：丝绒大结最先摆、最大、略朝上、小幅度俯仰（原型给大结固定了 6 个位置，现在由下面的 anchors 钉死）；珍珠雪花最多；
     // anchors = 原型 source/layout.json 前 6 条 center（html 单位）经 local() = [11x, −7 + 11(y + .685), 11z]：+Z 正面三个（上左、中右、下左），
     // 右侧一个（树冠底），背面两个（下中、中右）。这是原型粒子空间（= utils/treeShape.ts 的 remap 之后）的坐标，不在默认粒子树上反推——反推两次近似叠加会让树冠底那只悬空
