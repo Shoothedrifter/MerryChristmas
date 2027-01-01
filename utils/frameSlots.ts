@@ -1,6 +1,7 @@
 // 相框位：12 个挂在树上的固定位置，沿黄金角螺旋从底部均匀绕到顶部。
 // 位置由 seed 决定（每棵树自己的布局），照片按顺序分配到其中若干个位上（assignSlots）。
 import { GOLDEN_ANGLE, TREE_BASE_RADIUS, TREE_TOP_Y, TRUNK_TOP_Y, TIER_RADIUS_MARGIN } from './particleDistribution';
+import { remapTreePoint, type TreeShape } from './treeShape';
 import type { PhotoFrame } from './treeData';
 
 export const FRAME_SLOT_COUNT = 12;
@@ -15,7 +16,7 @@ export interface FrameSlot {
  * 生成 12 个相框位。每个位按固定顺序消耗 3 次 random（θ 抖动、y 抖动、roll），
  * 调用方必须保证 random 是按 seed 播种的、且在这之前消耗的次数固定，布局才能重现。
  */
-export function generateFrameSlots(random: () => number = Math.random): FrameSlot[] {
+export function generateFrameSlots(random: () => number = Math.random, shape?: TreeShape): FrameSlot[] {
   const slots: FrameSlot[] = [];
   for (let i = 0; i < FRAME_SLOT_COUNT; i++) {
     // 沿树高的比例：8%–86%，避开最底和树顶的星星
@@ -28,8 +29,10 @@ export function generateFrameSlots(random: () => number = Math.random): FrameSlo
     const roll = (random() - 0.5) * 16 * Math.PI / 180;
     // 朝向：径向朝外、略向上抬（y = 0.12），归一化后是单位向量
     const len = Math.hypot(Math.cos(theta), 0.12, Math.sin(theta));
+    // 树形 remap（风格填了 shape 才做）：相框位和粒子云、挂件在同一棵树上；facing 是单位方向向量，水平缩放不改它
+    const position = remapTreePoint([Math.cos(theta) * dist, y, Math.sin(theta) * dist], shape);
     slots.push({
-      position: [Math.cos(theta) * dist, y, Math.sin(theta) * dist],
+      position,
       facing: [Math.cos(theta) / len, 0.12 / len, Math.sin(theta) / len],
       roll,
     });

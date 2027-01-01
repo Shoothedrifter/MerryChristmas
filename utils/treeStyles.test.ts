@@ -7,6 +7,11 @@ const HEX = /^#[0-9a-fA-F]{6}$/;
 const DEG = Math.PI / 180;
 const BOW_ROLL = 25 * DEG, BOW_YAW = 20 * DEG;
 const SNOWFLAKE_ROLL = (15 * Math.PI) / 180, SNOWFLAKE_YAW = (55 * Math.PI) / 180;
+// Pink Velvet 四类挂件的材质覆盖（HangerStyle.material）——hangers 的 toEqual 和字面值测试共用
+const VELVET_BOW_MATERIAL = { roughness: 0.65, metalness: 0, sheen: 1, sheenRoughness: 0.35, sheenColor: '#FFD3DF' };
+const PEARL_SNOW_MATERIAL = { roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.25, iridescence: 0.3 };
+const BLUSH_CRYSTAL_MATERIAL = { transmission: 0.85, roughness: 0.12, thickness: 0.6, ior: 1.45, opacity: 0.9 };
+const MIRROR_PEONY_MATERIAL = { metalness: 1, roughness: 0.06, envMapIntensity: 1.6 };
 
 describe('注册表完整性', () => {
   it('每个风格的 id 和 key 一致、name 非空、显示名表覆盖全部 key', () => {
@@ -28,7 +33,7 @@ describe('注册表完整性', () => {
         ...s.ornaments.balls.map((b) => b.hex),
         ...s.ornaments.gifts.flat().flatMap((p) => (p.hex === null ? [] : [p.hex])),
         L.background, L.floor, L.ambient.color, L.spot.color, L.point.color, ...L.lightformers.map((lf) => lf.color),
-        s.glow.spiral, ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
+        ...(s.glow.spiral ? [s.glow.spiral] : []), ...s.glow.starDust, s.glow.topStar.color, s.glow.topStar.emissive, s.glow.topStar.light,
         ...(s.glow.lights ? [s.glow.lights.color] : []),
       ];
       for (const h of hexes) expect(h).toMatch(HEX);
@@ -66,6 +71,66 @@ describe('注册表完整性', () => {
         if (h.leanRange !== undefined) expect(h.leanRange).toBeGreaterThanOrEqual(0);
         if (h.lift !== undefined) expect(h.lift).toBeGreaterThanOrEqual(0);
       }
+    });
+    // 挂件材质覆盖（阶段 F，目前只有 Pink Velvet 填）：越界的数值在 three 的 BRDF 里会出 NaN / 黑块（sheen > 1、ior ≤ 1、负的 thickness）
+    it('hangers 每项的 material 若有：[0, 1] 的量在范围内、thickness ≥ 0、ior 在 (1, 2.5]、envMapIntensity 在 [0, 4]、sheenColor 是 hex、side 若有 ∈ {0, 1, 2}', () => {
+      for (const h of s.ornaments.hangers) {
+        const m = h.material;
+        if (m === undefined) continue;
+        for (const k of ['roughness', 'metalness', 'sheen', 'sheenRoughness', 'clearcoat', 'clearcoatRoughness', 'transmission', 'iridescence', 'opacity'] as const) {
+          const v = m[k];
+          if (v === undefined) continue;
+          expect(v, `${h.model}.${k}`).toBeGreaterThanOrEqual(0);
+          expect(v, `${h.model}.${k}`).toBeLessThanOrEqual(1);
+        }
+        if (m.thickness !== undefined) expect(m.thickness, `${h.model}.thickness`).toBeGreaterThanOrEqual(0);
+        if (m.ior !== undefined) { expect(m.ior, `${h.model}.ior`).toBeGreaterThan(1); expect(m.ior, `${h.model}.ior`).toBeLessThanOrEqual(2.5); }
+        if (m.envMapIntensity !== undefined) { expect(m.envMapIntensity).toBeGreaterThanOrEqual(0); expect(m.envMapIntensity).toBeLessThanOrEqual(4); }
+        if (m.sheenColor !== undefined) expect(m.sheenColor, `${h.model}.sheenColor`).toMatch(HEX);
+        if (m.side !== undefined) expect([0, 1, 2], `${h.model}.side`).toContain(m.side);
+      }
+    });
+    // 高保真阶段的三个可选字段：只有不依赖旧布局的风格才能填（会改 random 消耗），填了就要自洽
+    it('anchors 若有：条数 ≤ 该类 count、每条是三个有限数（树局部坐标）；giftLayout 若有则 giftRibbons 两项都是 hex；ballAvoidBalls 若有是 boolean', () => {
+      for (const h of s.ornaments.hangers) {
+        if (h.anchors === undefined) continue;
+        expect(h.anchors.length).toBeLessThanOrEqual(h.count);
+        for (const p of h.anchors) {
+          expect(p).toHaveLength(3);
+          for (const v of p) expect(Number.isFinite(v), `锚点 (${p}) 有非有限数`).toBe(true);
+          // 树局部坐标：y 在粒子树的范围 [TREE_BASE_Y, TREE_TOP_Y] 附近、水平半径不超过树底半径
+          expect(Math.abs(p[0])).toBeLessThan(7);
+          expect(Math.abs(p[2])).toBeLessThan(7);
+        }
+      }
+      if (s.ornaments.giftLayout !== undefined) {
+        expect(s.ornaments.giftLayout).toBe('velvet');
+        expect(s.ornaments.giftRibbons).toHaveLength(2);
+        for (const hex of s.ornaments.giftRibbons!) expect(hex).toMatch(HEX);
+      }
+      if (s.ornaments.ballAvoidBalls !== undefined) expect(typeof s.ornaments.ballAvoidBalls).toBe('boolean');
+      // shape 若有：四个有限数、树干底 < 树冠底 < 树冠顶、水平缩放在 (0.5, 2)；有 anchors 的风格必须有 shape（锚点坐标就是 remap 后空间的）
+      if (s.shape !== undefined) {
+        for (const v of Object.values(s.shape)) expect(Number.isFinite(v), `shape (${JSON.stringify(s.shape)}) 有非有限数`).toBe(true);
+        expect(s.shape.trunkBottomY).toBeLessThan(s.shape.crownBottomY);
+        expect(s.shape.crownBottomY).toBeLessThan(s.shape.crownTopY);
+        expect(s.shape.radiusScale).toBeGreaterThan(0.5);
+        expect(s.shape.radiusScale).toBeLessThan(2);
+      }
+      if (s.ornaments.hangers.some((h) => h.anchors !== undefined)) expect(s.shape, '有 anchors 的风格必须填 shape').toBeDefined();
+      // framing 若有：boundsScale 在 (0.5, 3)——1 是默认构图；title 若有：三段渐变 + 光晕都是 hex、字距 ≥ 0
+      if (s.framing !== undefined) {
+        expect(s.framing.boundsScale).toBeGreaterThan(0.5);
+        expect(s.framing.boundsScale).toBeLessThan(3);
+      }
+      if (s.title !== undefined) {
+        expect(s.title.gradient).toHaveLength(3);
+        for (const hex of s.title.gradient) expect(hex).toMatch(HEX);
+        // 光晕带透明度：#rrggbbaa
+        expect(s.title.glow).toMatch(/^#[0-9a-fA-F]{8}$/);
+        expect(s.title.letterSpacing).toBeGreaterThanOrEqual(0);
+      }
+      if (s.filmGrain !== undefined) expect(typeof s.filmGrain).toBe('boolean');
     });
   });
   it('GIFT_MODELS 三个都在 ORNAMENT_MODELS 里', () => {
@@ -233,7 +298,7 @@ describe('BLUE_OCEAN 的值 = spec §7.7 第一版', () => {
   });
 });
 
-describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板', () => {
+describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板 + 高保真阶段 A（锚点 / 程序化礼盒 / 球避让）+ 阶段 D（树身 shader 变体 / 光效 velvet）+ 阶段 E（切面顶星 / 晕盘）', () => {
   const s = PINK_VELVET;
   it('粒子：墨绿带青的树身、雾粉和粉白点缀、亮度比 classic 低一档', () => {
     expect(s.particles.palette).toEqual({ deepGreen: '#0D4946', green: '#389284', fillGreen: '#103F40', trunk: '#503444', gold: '#F9ACC9', warmWhite: '#FFF5F8' });
@@ -259,13 +324,43 @@ describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板', () => {
       [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
     ]);
   });
-  it('挂件：丝绒大结 6 / 珍珠雪花 11 / 透明小结 9 / 镜球 7，顺序 = 摆放顺序（kit 的 13 / 8 按 5000 种子统计减过，见 treeStyles.ts）', () => {
+  // 高保真阶段的三个开关只有 Pink Velvet 填：程序化盒体（components/VelvetGifts.tsx）、缎带 [常规, 交替]、球互相避让
+  it('高保真开关：giftLayout velvet、缎带 #FFE2C6 / #C55C82、ballAvoidBalls 开——其他三个风格都不填', () => {
+    expect(s.ornaments.giftLayout).toBe('velvet');
+    expect(s.ornaments.giftRibbons).toEqual(['#FFE2C6', '#C55C82']);
+    expect(s.ornaments.ballAvoidBalls).toBe(true);
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      expect(TREE_STYLE_DEFS[id].ornaments.giftLayout).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].ornaments.giftRibbons).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].ornaments.ballAvoidBalls).toBeUndefined();
+      for (const h of TREE_STYLE_DEFS[id].ornaments.hangers) expect(h.anchors).toBeUndefined();
+    }
+  });
+  // 大结的 6 个锚点是树局部坐标，来自原型 layout.json 的 center（html 单位）经 local() = [11x, −7 + 11(y + .685), 11z]：
+  // +Z 正面三个大结在上左、中右、下左，右侧一个在树冠底，背面两个在下中、中右
+  // 阶段 F（P2）四类挂件各带一组 material 覆盖（components/Ornaments.tsx 的 HangerMesh 用 utils/hangerMaterial.ts 在 GLB 自带材质上派生）：
+  // 丝绒大结 sheen（绒毛边缘光）、珍珠雪花 clearcoat + iridescence（珠光虹彩）、透明小结 transmission、镜球纯金属 + 低 roughness。
+  // GLB 原值（glTF JSON 实测）：velvet_bow rough .48 metal .19 / pearl_snow .22 .68 / blush_crystal .13 .48 BLEND α .68 / mirror_peony .16 .89
+  it('挂件：丝绒大结 6（钉在 6 个锚点上）/ 珍珠雪花 11 / 透明小结 9 / 镜球 7，顺序 = 摆放顺序（kit 的 13 / 8 按 5000 种子统计减过，见 treeStyles.ts）；阶段 F 各带 material', () => {
     expect(s.ornaments.hangers).toEqual([
-      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
-      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
-      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
-      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15, anchors: [[-0.5407, 3.2678, 1.5286], [1.5592, 0.1376, 2.9949], [-2.9797, -2.3424, 3.4667], [5.2693, -4.1059, 0.3737], [-0.7199, -1.7913, -4.2341], [2.3164, 0.854, -1.7218]], material: VELVET_BOW_MATERIAL },
+      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57, material: PEARL_SNOW_MATERIAL },
+      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46, material: BLUSH_CRYSTAL_MATERIAL },
+      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6, material: MIRROR_PEONY_MATERIAL },
     ]);
+  });
+  // 材质覆盖的字面值：调了就同步改这里。透明小结不写 transparent / depthWrite——GLTFLoader 对 BLEND 已经设了 transparent + depthWrite false，派生材质从原材质带过来
+  it('高保真阶段 F（P2）：四类挂件的 material 字面值；透明小结只改 transmission / roughness / thickness / ior / opacity——其他三个风格的 hangers 都没有 material', () => {
+    expect(s.ornaments.hangers.map((h) => h.material)).toEqual([VELVET_BOW_MATERIAL, PEARL_SNOW_MATERIAL, BLUSH_CRYSTAL_MATERIAL, MIRROR_PEONY_MATERIAL]);
+    expect(VELVET_BOW_MATERIAL).toEqual({ roughness: 0.65, metalness: 0, sheen: 1, sheenRoughness: 0.35, sheenColor: '#FFD3DF' });
+    expect(PEARL_SNOW_MATERIAL).toEqual({ roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.25, iridescence: 0.3 });
+    expect(BLUSH_CRYSTAL_MATERIAL).toEqual({ transmission: 0.85, roughness: 0.12, thickness: 0.6, ior: 1.45, opacity: 0.9 });
+    expect(s.ornaments.hangers[2].material?.transparent).toBeUndefined();
+    expect(s.ornaments.hangers[2].material?.depthWrite).toBeUndefined();
+    expect(MIRROR_PEONY_MATERIAL).toEqual({ metalness: 1, roughness: 0.06, envMapIntensity: 1.6 });
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      for (const h of TREE_STYLE_DEFS[id].ornaments.hangers) expect(h.material, `${id} ${h.model}`).toBeUndefined();
+    }
   });
   it('灯光：近黑梅紫背景、粉 / 冰蓝 / 暖白三种面板、地板全模糊', () => {
     expect(s.lighting).toEqual({
@@ -285,12 +380,59 @@ describe('PINK_VELVET 的值 = spec §7.3 + 浏览器调低的面板', () => {
       ],
     });
   });
-  it('自发光：粉色光带、粉白 / 淡蓝星尘、八角星、冰蓝细灯', () => {
+  it('自发光：粉白 / 淡蓝星尘、切面八角星（facets velvet + halo，高保真阶段 E）；光带 / 灯 / 地面碎光 / 星芒 / 顶星晕盘走 glow.velvet（阶段 D / E），不再填 spiral / lights', () => {
     expect(s.glow).toEqual({
-      spiral: '#FFBED9', starDust: ['#FFE4F1', '#ABD7FA'],
-      topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38 },
-      lights: { color: '#DCEEFF', count: 360, turns: 7, brightness: [0.46, 0.83], size: 5 },
+      starDust: ['#FFE4F1', '#ABD7FA'],
+      // color / emissive / light / spikes / innerRatio 在 facets 路径下不读（TopStar 只在非 velvet 时用它们），留着让对象在面板 / 其他读 topStar 的地方不缺字段
+      topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38, facets: 'velvet', halo: true },
+      velvet: { ribbon: true, flares: true, groundGlow: true, lightHalo: true, starHalo: true, intensity: 1.6 },
     });
+    // spiral / lights 不填：Scene 看到 glow.velvet 就不渲染 SpiralLights、灯串 TreePoints 也不出（否则光带和灯各画两遍）
+    expect(s.glow.spiral).toBeUndefined();
+    expect(s.glow.lights).toBeUndefined();
+  });
+  // 阶段 D 的两个渲染层开关只有 Pink Velvet 填：树身粒子的 shader 变体（TreePoints 按它选 VELVET_TREE_VERT / FRAG）、glow.velvet（Scene 按它渲染 VelvetPoints）
+  it('高保真阶段 D：particles.shader velvet、glow.velvet 五组全开——其他三个风格都不填，照旧 TREE_POINTS_VERT / SpiralLights', () => {
+    expect(s.particles.shader).toBe('velvet');
+    expect(s.glow.velvet).toEqual({ ribbon: true, flares: true, groundGlow: true, lightHalo: true, starHalo: true, intensity: 1.6 });
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      expect(TREE_STYLE_DEFS[id].particles.shader, id).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].glow.velvet, id).toBeUndefined();
+      // 三个旧风格的光带照旧走 spiral（SpiralLights 的颜色）
+      expect(TREE_STYLE_DEFS[id].glow.spiral, id).toMatch(HEX);
+    }
+  });
+  // 阶段 E 的顶星开关：facets 'velvet' = 原型的切面双锥（utils/velvetStarGeometry.ts）+ 纯色面片、不进 bloom、不带点光（components/TopStar.tsx 分叉）；
+  // halo = 顶星的两个晕盘，由 VelvetPoints 的 kind 5 画（glow.velvet.starHalo 生成）。两个字段缺省时 TopStar 一行不改
+  it('高保真阶段 E：topStar.facets velvet + halo true，velvet.starHalo true——其他三个风格的 topStar 没有 facets / halo', () => {
+    expect(s.glow.topStar.facets).toBe('velvet');
+    expect(s.glow.topStar.halo).toBe(true);
+    expect(s.glow.velvet?.starHalo).toBe(true);
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      expect(TREE_STYLE_DEFS[id].glow.topStar.facets, id).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].glow.topStar.halo, id).toBeUndefined();
+    }
+  });
+  // 阶段 F（P2）：标题按原型换成粉白渐变的衬线小标题（TreeTitle 分叉）、相机构图让树在画面里占得更小（CameraFraming 用放大的 bounds）、关掉胶片颗粒（TreeStage）。
+  // 三个字段缺省时渲染层一字不改：标题是金色电影字、构图用默认 bounds、颗粒照常
+  it('高保真阶段 F：title 粉白渐变 + framing.boundsScale 1.18 + filmGrain false——其他三个风格都不填', () => {
+    expect(s.title).toEqual({ gradient: ['#ffebec', '#f4a6c4', '#fff4f3'], glow: '#ff66914c', letterSpacing: 0.045 });
+    expect(s.framing).toEqual({ boundsScale: 1.18 });
+    expect(s.filmGrain).toBe(false);
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      expect(TREE_STYLE_DEFS[id].title, id).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].framing, id).toBeUndefined();
+      expect(TREE_STYLE_DEFS[id].filmGrain, id).toBeUndefined();
+    }
+  });
+  // halo（星的样子）和 starHalo（点集的开关）说的是同一件事：注册表里每个风格两处必须一致，否则"星带晕"却不画、或者画了晕却没有切面星
+  it('topStar.halo 和 glow.velvet.starHalo 在每个风格里一致（都有或都无）', () => {
+    for (const id of TREE_STYLES) {
+      const g = TREE_STYLE_DEFS[id].glow;
+      expect(g.velvet?.starHalo === true, id).toBe(g.topStar.halo === true);
+      // facets 缺省的风格也不能单独开 halo（旧星形轮廓 + 晕盘不是任何原型的样子）
+      if (g.topStar.facets === undefined) expect(g.topStar.halo, id).toBeUndefined();
+    }
   });
 });
 

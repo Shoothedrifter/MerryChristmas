@@ -4,6 +4,7 @@ import { EXPLODE_MAX, EXPLODE_MIN } from './particleConstants';
 import { generateTreeParticles, type ParticleKind, type TreeParticle } from './particleDistribution';
 import { createSeededRandom } from './seededRandom';
 import { CLASSIC, type PaletteKey, type ParticleStyle } from './treeStyles';
+import { remapTreePoint, type TreeShape } from './treeShape';
 
 // 调色板和取色概率都定义在 treeStyles.ts 的 ParticleStyle 里；这里 re-export 是为了旧引用不用改
 export type { PaletteKey } from './treeStyles';
@@ -15,10 +16,10 @@ export interface TreePointAttributes {
   aRandom: Float32Array; // x 噪声相位、y 闪烁相位、z 粒径系数 0.5–1.5、w 散开延迟 0–1
 }
 
-export function generateTreePointAttributes(count: number, seed?: number, style: ParticleStyle = CLASSIC.particles): TreePointAttributes {
+export function generateTreePointAttributes(count: number, seed?: number, style: ParticleStyle = CLASSIC.particles, shape?: TreeShape): TreePointAttributes {
   // 粒子独占一条随机序列，重建粒子几何时不会推进礼物或相框的布局。
   const random = seed === undefined ? Math.random : createSeededRandom(seed);
-  return buildTreePointAttributes(generateTreeParticles(count, random), random, style);
+  return buildTreePointAttributes(generateTreeParticles(count, random), random, style, shape);
 }
 
 // 金色 / 暖白的概率沿枝条从 sparkle.from（树干侧）线性升到 sparkle.to（枝梢）；classic 是 10% → 40%
@@ -29,7 +30,7 @@ export function pickPaletteKey(kind: ParticleKind, alongBranch: number, random: 
   return random() < style.greenShare ? 'deepGreen' : 'green';
 }
 
-export function buildTreePointAttributes(points: readonly TreeParticle[], random: () => number = Math.random, style: ParticleStyle = CLASSIC.particles): TreePointAttributes {
+export function buildTreePointAttributes(points: readonly TreeParticle[], random: () => number = Math.random, style: ParticleStyle = CLASSIC.particles, shape?: TreeShape): TreePointAttributes {
   const n = points.length;
   const position = new Float32Array(n * 3);
   const aExplodeDir = new Float32Array(n * 3);
@@ -39,7 +40,8 @@ export function buildTreePointAttributes(points: readonly TreeParticle[], random
 
   for (let i = 0; i < n; i++) {
     const p = points[i];
-    const [x, y, z] = p.position;
+    // 树形 remap（风格填了 shape 才做）：散开方向也按 remap 后的坐标算，粒子才从它实际所在的位置飞出去
+    const [x, y, z] = remapTreePoint(p.position, shape);
     const i3 = i * 3;
     const i4 = i * 4;
     position[i3] = x;

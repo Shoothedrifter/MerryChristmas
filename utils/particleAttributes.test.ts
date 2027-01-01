@@ -4,6 +4,7 @@ import { createSeededRandom } from './seededRandom';
 import { generateTreeParticles, type ParticleKind } from './particleDistribution';
 import { buildTreePointAttributes, generateTreePointAttributes, pickPaletteKey, type PaletteKey } from './particleAttributes';
 import { CLASSIC } from './treeStyles';
+import { VELVET_TREE_SHAPE, remapTreeY } from './treeShape';
 
 const N = 20000;
 const tally = (kind: ParticleKind, along: number) => {
@@ -109,6 +110,49 @@ describe('buildTreePointAttributes', () => {
   });
 });
 
+describe('buildTreePointAttributes 的树形 remap（第四参 shape）', () => {
+  const particles = generateTreeParticles(5000, createSeededRandom(42));
+  const base = buildTreePointAttributes(particles, createSeededRandom(5));
+  const shaped = buildTreePointAttributes(particles, createSeededRandom(5), CLASSIC.particles, VELVET_TREE_SHAPE);
+  it('不给 shape 和 undefined 等价：四个数组逐位相同', () => {
+    const viaUndefined = buildTreePointAttributes(particles, createSeededRandom(5), CLASSIC.particles, undefined);
+    for (const k of ['position', 'aExplodeDir', 'aColor', 'aRandom'] as const) expect(viaUndefined[k], k).toEqual(base[k]);
+  });
+  it('position：y 走 remapTreeY、水平 × 1.034（按 Float32 精度）；全树 y 范围从 [−7, 7] 变成 [−6.868, ≈7.2]', () => {
+    for (let i = 0; i < 500; i++) {
+      const [x, y, z] = particles[i].position;
+      expect(shaped.position[i * 3]).toBeCloseTo(new Float32Array([x * 1.034])[0], 6);
+      expect(shaped.position[i * 3 + 1]).toBeCloseTo(remapTreeY(y, VELVET_TREE_SHAPE), 5);
+      expect(shaped.position[i * 3 + 2]).toBeCloseTo(z * 1.034, 5);
+    }
+    let minY = Infinity, maxY = -Infinity;
+    for (let i = 0; i < particles.length; i++) { minY = Math.min(minY, shaped.position[i * 3 + 1]); maxY = Math.max(maxY, shaped.position[i * 3 + 1]); }
+    expect(minY).toBeGreaterThanOrEqual(-6.868 - 1e-5);
+    expect(minY).toBeLessThan(-6.8);
+    // 树干段整体压扁 ×0.55：默认粒子在 y < −2.5 的那一段，remap 后最高只到 −4.393 附近（粒子横向噪声让极值略越过）
+    let baseMaxTrunk = -Infinity;
+    for (let i = 0; i < particles.length; i++) if (particles[i].position[1] < -2.5) baseMaxTrunk = Math.max(baseMaxTrunk, shaped.position[i * 3 + 1]);
+    expect(baseMaxTrunk).toBeLessThan(-4.393 + 0.01);
+    expect(maxY).toBeGreaterThan(6.442);
+  });
+  it('aExplodeDir 用 remap 后的坐标算：和"先把 position 换成 shaped 再算"一致（长度仍在 [5, 15]）；颜色 / 相位和 base 相同（random 消耗不变）', () => {
+    for (let i = 0; i < 500; i++) {
+      const [x, y, z] = [shaped.position[i * 3], shaped.position[i * 3 + 1], shaped.position[i * 3 + 2]];
+      // base 的 dist（长度）不变：方向按 remap 后的 (x, .2y, z) 归一化
+      const len0 = Math.hypot(base.aExplodeDir[i * 3], base.aExplodeDir[i * 3 + 1], base.aExplodeDir[i * 3 + 2]);
+      if (Math.hypot(x, z) >= 1e-6 * 1.034) {
+        const l = Math.hypot(x, 0.2 * y, z);
+        expect(shaped.aExplodeDir[i * 3]).toBeCloseTo((x / l) * len0, 5);
+        expect(shaped.aExplodeDir[i * 3 + 1]).toBeCloseTo((0.2 * y / l) * len0, 5);
+      }
+      const len = Math.hypot(shaped.aExplodeDir[i * 3], shaped.aExplodeDir[i * 3 + 1], shaped.aExplodeDir[i * 3 + 2]);
+      expect(len).toBeCloseTo(len0, 4);
+    }
+    expect(shaped.aColor).toEqual(base.aColor);
+    expect(shaped.aRandom).toEqual(base.aRandom);
+  });
+});
+
 describe('按风格给调色板', () => {
   const r = createSeededRandom(7);
   it('sparkle 概率归零：branch 粒子永远不出现 gold / warmWhite', () => {
@@ -128,5 +172,15 @@ describe('按风格给调色板', () => {
     const a = generateTreePointAttributes(100, 42);
     const b = generateTreePointAttributes(100, 42, CLASSIC.particles);
     expect(a.aColor).toEqual(b.aColor);
+  });
+  it('第四参 shape 透传给 buildTreePointAttributes（TreePoints 的主粒子云走这条）：y 范围被压进 [−6.868, 7.2]、颜色 / 相位不变', () => {
+    const a = generateTreePointAttributes(2000, 42);
+    const b = generateTreePointAttributes(2000, 42, CLASSIC.particles, VELVET_TREE_SHAPE);
+    let minY = Infinity;
+    for (let i = 0; i < 2000; i++) minY = Math.min(minY, b.position[i * 3 + 1]);
+    expect(minY).toBeGreaterThanOrEqual(-6.868 - 1e-5);
+    expect(b.aColor).toEqual(a.aColor);
+    expect(b.aRandom).toEqual(a.aRandom);
+    expect(generateTreePointAttributes(100, 42, CLASSIC.particles, undefined).position).toEqual(a.position.slice(0, 300));
   });
 });

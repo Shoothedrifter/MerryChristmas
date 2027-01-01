@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { createSeededRandom } from './seededRandom';
+import { VELVET_TREE_SHAPE } from './treeShape';
 import { TIER_COUNT, TREE_BOUNDS_RADIUS, getTierParams, sampleBranchPoint } from './particleDistribution';
+import { generateFrameSlots } from './frameSlots';
 import {
-  GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
-  GIFT_OUTER_LIMIT, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_OUTWARD_OFFSET,
-  TREE_BASE_Y, ballClearance, generateGifts, generateOrnamentBalls, generateTreeHangers, groupBallsByFinish,
-  hangerRotation, scatterPose,
+  BALL_BREATHING, BALL_SPOT_TRIES, GIFT_COUNT, GIFT_INNER_COUNT, GIFT_MODEL_BOX, GIFT_OUTER_COUNT,
+  GIFT_OUTER_LIMIT, GIFT_SCATTER, GIFT_SCATTER_UP, GIFT_STACKED_COUNT, HANGER_ANCHOR_GUARD, HANGER_OUTWARD_OFFSET,
+  TREE_BASE_Y, anchorSpot, ballClearance, generateGifts, generateOrnamentBalls, generateTreeHangers, groupBallsByFinish,
+  hangerRotation, sampleBranchSpot, scatterPose,
   type Gift, type TreeHanger,
 } from './ornaments';
-import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, TREE_STYLES, TREE_STYLE_DEFS, type BallSpec, type HangerStyle } from './treeStyles';
+import { BLUE_OCEAN, CLASSIC, GOLDEN_GATSBY, PINK_VELVET, TREE_STYLES, TREE_STYLE_DEFS, type BallSpec, type HangerStyle, type TreeStyle } from './treeStyles';
 
 type P = readonly [number, number, number];
 const r2 = (p: P) => Math.hypot(p[0], p[2]);
@@ -527,5 +529,371 @@ describe('Blue Ocean 的大球不穿挂件', () => {
       expect(balls).toHaveLength(48);
       for (const b of balls) for (const p of occupied) expect(dist(b.position, p)).toBeGreaterThanOrEqual(0.99 - 1e-9);
     }
+  });
+});
+
+// ─── Pink Velvet 高保真阶段 A：构图锚点 + 球互相避让 ───
+// 两条路径都由风格表的可选字段门控（anchors / ballAvoidBalls），字段缺省时代码路径、消耗、返回值一字不改
+
+describe('anchorSpot（Pink Velvet 构图锚点 → 树局部坐标）', () => {
+  it('锚点就是树局部坐标：position 原样返回（独立数组）、outward = 水平径向单位向量、y = 0；不消耗 random', () => {
+    const s = anchorSpot([-0.5407, 3.2678, 1.5286]);
+    expect(s.position).toEqual([-0.5407, 3.2678, 1.5286]);
+    expect(s.position).not.toBe(PINK_VELVET.ornaments.hangers[0].anchors![0] as unknown);
+    const r = Math.hypot(0.5407, 1.5286);
+    expect(s.outward[0]).toBeCloseTo(-0.5407 / r, 10);
+    expect(s.outward[1]).toBe(0);
+    expect(s.outward[2]).toBeCloseTo(1.5286 / r, 10);
+    expect(Math.hypot(...s.outward)).toBeCloseTo(1, 10);
+    // 在树轴上（x = z = 0）时径向没有定义，退回 +Z
+    expect(anchorSpot([0, 1, 0]).outward).toEqual([0, 0, 1]);
+  });
+  it('Pink Velvet 的六个大结锚点 = 原型 layout.json 的 html 坐标经 local()（[11x, −7 + 11(y + .685), 11z]）：字面值锁死，谁改了会挂', () => {
+    // html：[-.0491571,.248438,.1389652] [.1417417,-.03613,.2722604] [-.2708847,-.26158,.315155] [.479,-.4219,.034] [-.0654,-.2115,-.3849] [.2106,.029,-.1565]
+    expect(PINK_VELVET.ornaments.hangers[0].anchors).toEqual([
+      [-0.5407, 3.2678, 1.5286], [1.5592, 0.1376, 2.9949], [-2.9797, -2.3424, 3.4667],
+      [5.2693, -4.1059, 0.3737], [-0.7199, -1.7913, -4.2341], [2.3164, 0.854, -1.7218],
+    ]);
+  });
+});
+
+// 大结正面（沿最终 facing 的水平分量）前方 HANGER_ANCHOR_GUARD 处的占用点：中心距避让挡不住"球正好飘在主结和相机之间"
+const guardOf = (h: TreeHanger): P => {
+  const hl = Math.hypot(h.facing[0], h.facing[2]);
+  return [h.position[0] + (h.facing[0] / hl) * HANGER_ANCHOR_GUARD, h.position[1], h.position[2] + (h.facing[2] / hl) * HANGER_ANCHOR_GUARD];
+};
+
+describe('generateTreeHangers 的构图锚点（Pink Velvet）', () => {
+  const o = PINK_VELVET.ornaments;
+  const anchors = o.hangers[0].anchors!;
+  it('前 6 个丝绒大结钉在 anchors 上：position 精确等于 anchorSpot，facing 的水平偏转 ≤ yawJitter', () => {
+    expect(o.hangers[0].model).toBe('velvet_bow');
+    expect(anchors).toHaveLength(6);
+    const groups = generateTreeHangers(createSeededRandom(5), o.hangers);
+    const [bows] = groups;
+    expect(bows).toHaveLength(6);
+    for (let i = 0; i < 6; i++) {
+      const spot = anchorSpot(anchors[i]);
+      expect(bows[i].position, `大结 ${i}`).toEqual(spot.position);
+      // facing 的水平分量和锚点径向的夹角（弧度）
+      const hl = Math.hypot(bows[i].facing[0], bows[i].facing[2]);
+      const dot = (bows[i].facing[0] / hl) * spot.outward[0] + (bows[i].facing[2] / hl) * spot.outward[2];
+      expect(Math.acos(Math.min(1, dot)), `大结 ${i} 的水平偏转`).toBeLessThanOrEqual(o.hangers[0].yawJitter + 1e-9);
+    }
+  });
+  it('传入的 occupied 表摆完后 = 全部挂件位置 + 6 个 guard，每个 guard = 大结 position + facing 水平方向归一化 × 0.6', () => {
+    expect(HANGER_ANCHOR_GUARD).toBe(0.6);
+    const occupied: [number, number, number][] = [];
+    const groups = generateTreeHangers(createSeededRandom(5), o.hangers, occupied);
+    const [bows] = groups;
+    const total = o.hangers.reduce((n, h) => n + h.count, 0);
+    expect(occupied).toHaveLength(total + 6);
+    const positions = groups.flat().map((h) => h.position);
+    // 表里的每一项要么是某个挂件的位置、要么是某个大结的 guard
+    for (const p of occupied) {
+      const isPosition = positions.some((q) => dist(p, q) < 1e-9);
+      const isGuard = bows.some((h) => dist(p, guardOf(h)) < 1e-9);
+      expect(isPosition || isGuard, `表里的点 (${p}) 既不是挂件位置也不是 guard`).toBe(true);
+    }
+    for (const h of bows) expect(occupied.some((p) => dist(p, guardOf(h)) < 1e-9), `大结 (${h.position}) 的 guard 不在表里`).toBe(true);
+    // guard 不和挂件位置重合（真的是另一个点）
+    for (const h of bows) for (const q of positions) expect(dist(guardOf(h), q)).toBeGreaterThan(0.3);
+  });
+  it('没有 anchors 的表（CLASSIC）：不传第三参和传空数组结果一致、消耗一致，表 = 挂件位置', () => {
+    const run = (withTable: boolean) => {
+      const rng = createSeededRandom(2028);
+      let calls = 0;
+      const random = () => {
+        calls++;
+        return rng();
+      };
+      const table: [number, number, number][] = [];
+      const groups = withTable ? generateTreeHangers(random, CLASSIC.ornaments.hangers, table) : generateTreeHangers(random, CLASSIC.ornaments.hangers);
+      return { groups, table, calls, next: random() };
+    };
+    const a = run(false);
+    const b = run(true);
+    expect(b.groups).toEqual(a.groups);
+    expect(b.calls).toBe(a.calls);
+    expect(b.next).toBe(a.next);
+    expect(b.table).toEqual(a.groups.flat().map((h) => h.position));
+  });
+  it('锚点不消耗位置随机数：6 个大结的 yaw / size / roll / lean 依次就是随机流最前面的 24 个数（每个 4 次、没有位置的份）', () => {
+    const spec = o.hangers[0];
+    const rng = createSeededRandom(9);
+    const raw = Array.from({ length: 24 }, () => rng());
+    const [bows] = generateTreeHangers(createSeededRandom(9), o.hangers);
+    for (let i = 0; i < 6; i++) {
+      const [ry, rs, rr, rl] = raw.slice(4 * i, 4 * i + 4);
+      const spot = anchorSpot(anchors[i]);
+      const yaw = (ry - 0.5) * 2 * spec.yawJitter;
+      const ox = spot.outward[0] * Math.cos(yaw) - spot.outward[2] * Math.sin(yaw);
+      const oz = spot.outward[0] * Math.sin(yaw) + spot.outward[2] * Math.cos(yaw);
+      const length = Math.hypot(ox, spec.tilt, oz);
+      expect(bows[i].size, `大结 ${i} size`).toBeCloseTo(spec.size[0] + (spec.size[1] - spec.size[0]) * rs, 10);
+      expect(bows[i].roll, `大结 ${i} roll`).toBeCloseTo((rr - 0.5) * 2 * spec.rollRange, 10);
+      expect(bows[i].lean, `大结 ${i} lean`).toBeCloseTo((rl - 0.5) * 2 * spec.leanRange!, 10);
+      expect(bows[i].facing[0], `大结 ${i} facing.x`).toBeCloseTo(ox / length, 10);
+      expect(bows[i].facing[2], `大结 ${i} facing.z`).toBeCloseTo(oz / length, 10);
+    }
+    // 对照：同一 seed 把 anchors 去掉，大结的位置是采样来的，不再落在锚点上
+    const [flatBows] = generateTreeHangers(createSeededRandom(9), o.hangers.map((h, i) => (i === 0 ? { ...h, anchors: undefined } : h)));
+    expect(flatBows.filter((h, i) => dist(h.position, bows[i].position) > 1e-6).length).toBeGreaterThan(0);
+  });
+});
+
+describe('generateOrnamentBalls 的球互相避让（Pink Velvet）', () => {
+  const o = PINK_VELVET.ornaments;
+  const clearance = ballClearance(o.balls, o.ballRadius);
+  // 和 Scene → Ornaments 的真实调用链一致：frameSlots → gifts → hangers（occupied 含 guard）→ balls
+  const layout = (seed: number) => {
+    const random = createSeededRandom(seed);
+    const frames = generateFrameSlots(random).map((f) => f.position);
+    generateGifts(random, o.gifts);
+    const occupied: [number, number, number][] = [];
+    const groups = generateTreeHangers(random, o.hangers, occupied);
+    const balls = generateOrnamentBalls(random, [...occupied, ...frames], o.balls, o.ballCount, o.ballRadius, { avoidBalls: true });
+    return { groups, occupied, frames, balls };
+  };
+  // 按 hex 找配额项（Pink Velvet 五项的 hex 互不相同）
+  const sizeOf = (hex: string) => o.balls.find((s) => s.hex === hex)!.size ?? o.ballRadius;
+  // 球心到两类障碍的冲突量：要求距离 − 实际距离，> 0 就是没让开
+  const conflict = (b: { position: P; radius: number }, points: readonly P[], placed: readonly { position: P; radius: number }[]) => {
+    let worst = 0;
+    for (const p of points) worst = Math.max(worst, clearance - dist(b.position, p));
+    for (const c of placed) worst = Math.max(worst, c.radius + b.radius + BALL_BREATHING - dist(b.position, c.position));
+    return worst;
+  };
+  it('种子 0..999：任意两球距离 ≥ r1 + r2（0 对相交）、每球到 occupied / 相框位 ≥ ballClearance、半径在各自 spec 的 size 内', () => {
+    let minRatio = Infinity;
+    let fallbackBalls = 0;
+    let maxFallbackPerSeed = 0;
+    let worstBreathingSlack = Infinity;
+    // 挂件之间的间距也顺手统计：锚点 + 6 个 guard 进了占用表，27 个随机挂件的空间比以前紧
+    let minHangerDistance = Infinity;
+    let hangerOverlapPairs = 0;
+    // 1000 个种子 × 48 球 × 50 个占用点的断言有几百万次：先裸比、只在实际违规时才拼消息，否则光拼模板字符串就要十几秒
+    const violations: string[] = [];
+    for (let seed = 0; seed <= 999; seed++) {
+      const { balls, occupied, frames, groups } = layout(seed);
+      if (balls.length !== 48) violations.push(`种子 ${seed}：${balls.length} 个球`);
+      const hangers = groups.flat();
+      for (let a = 0; a < hangers.length; a++)
+        for (let b = a + 1; b < hangers.length; b++) {
+          const d = dist(hangers[a].position, hangers[b].position);
+          minHangerDistance = Math.min(minHangerDistance, d);
+          if (d < 1.1 - 1e-9) hangerOverlapPairs++;
+        }
+      const points = [...occupied, ...frames];
+      let fallback = 0;
+      for (let i = 0; i < balls.length; i++) {
+        const b = balls[i];
+        const [lo, hi] = sizeOf(b.hex);
+        if (b.radius < lo - 1e-9 || b.radius > hi + 1e-9) violations.push(`种子 ${seed} 球 ${i} ${b.hex} 半径 ${b.radius} 不在 [${lo}, ${hi}]`);
+        for (const p of points) {
+          const d = dist(b.position, p);
+          if (d < clearance - 1e-9) violations.push(`种子 ${seed} 球 ${i} (${b.position}) 离占用点 (${p}) 只有 ${d} < ${clearance}`);
+        }
+        for (let j = 0; j < i; j++) {
+          const c = balls[j];
+          const d = dist(b.position, c.position);
+          if (d < b.radius + c.radius - 1e-9) violations.push(`种子 ${seed} 球 ${i} 和 ${j} 相交：${d} < ${b.radius + c.radius}`);
+          minRatio = Math.min(minRatio, d / (b.radius + c.radius));
+          worstBreathingSlack = Math.min(worstBreathingSlack, d - b.radius - c.radius);
+        }
+        if (conflict(b, points, balls.slice(0, i)) > 1e-9) fallback++;
+      }
+      fallbackBalls += fallback;
+      maxFallbackPerSeed = Math.max(maxFallbackPerSeed, fallback);
+    }
+    console.log(`[pink ballAvoidBalls] 种子 0..999：最小 d/(r1+r2) = ${minRatio.toFixed(4)}，最小 d−r1−r2 = ${worstBreathingSlack.toFixed(4)}（呼吸 ${BALL_BREATHING}），fallback 球总数 = ${fallbackBalls}，单种子最大 fallback = ${maxFallbackPerSeed}`);
+    console.log(`[pink hangers] 种子 0..999：挂件两两最小中心距 = ${minHangerDistance.toFixed(4)}，< 1.1 的对数 = ${hangerOverlapPairs}（锚点 + guard 进占用表后随机挂件的空间变紧，只统计不断言——< 1.1 由 describe.each 的 20 种子用例守着）`);
+    expect(violations).toEqual([]);
+    // 呼吸余量是硬约束而不只是"偏好"：锁字面值，并要求 1000 个种子里最小的 d−r1−r2 真的留够了它（没有球退化到 fallback 候选）
+    expect(BALL_BREATHING).toBe(0.08);
+    expect(worstBreathingSlack).toBeGreaterThanOrEqual(BALL_BREATHING - 1e-6);
+  }, 300000);
+  it('大结不被球遮挡：每个 guard 点到任意球心 ≥ ballClearance', () => {
+    const violations: string[] = [];
+    for (let seed = 0; seed <= 99; seed++) {
+      const { balls, groups } = layout(seed);
+      for (const h of groups[0]) {
+        const guard = guardOf(h);
+        for (const b of balls) {
+          const d = dist(b.position, guard);
+          if (d < clearance - 1e-9) violations.push(`种子 ${seed} 球 (${b.position}) 挡在大结 (${h.position}) 正前方：${d} < ${clearance}`);
+        }
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+  it('默认路径不变：不传 options 和 options = {} 结果一致、消耗一致', () => {
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      const s = TREE_STYLE_DEFS[id].ornaments;
+      const run = (opts?: Parameters<typeof generateOrnamentBalls>[5]) => {
+        const rng = createSeededRandom(77);
+        let calls = 0;
+        const random = () => {
+          calls++;
+          return rng();
+        };
+        const hangers = generateTreeHangers(random, s.hangers).flat().map((h) => h.position);
+        const balls = generateOrnamentBalls(random, hangers, s.balls, s.ballCount, s.ballRadius, opts);
+        return { balls, calls, next: random() };
+      };
+      const a = run();
+      const b = run({});
+      expect(b.balls, id).toEqual(a.balls);
+      expect(b.calls, id).toBe(a.calls);
+      expect(b.next, id).toBe(a.next);
+    }
+  });
+  it('消耗规则：洗牌 47 次 + 每球 1 次半径 + 3 × 候选数；tries 0 时每球只看 1 个候选 = 239 次，且结果和默认路径不同（半径先抽）', () => {
+    const run = (opts: { avoidBalls?: boolean; tries?: number }) => {
+      const rng = createSeededRandom(0);
+      let calls = 0;
+      const random = () => {
+        calls++;
+        return rng();
+      };
+      const balls = generateOrnamentBalls(random, [], o.balls, o.ballCount, o.ballRadius, opts);
+      return { balls, calls };
+    };
+    expect(o.ballCount).toBe(48);
+    const zeroTries = run({ avoidBalls: true, tries: 0 });
+    expect(zeroTries.calls).toBe(47 + 48 * (1 + 3));
+    // 同一个种子、同一个空 avoid：默认路径先抽位置再抽半径，新路径对调——半径 / 位置都和默认路径对不上
+    const legacy = run({});
+    expect(legacy.calls).toBe(239);
+    expect(zeroTries.balls.map((b) => b.radius)).not.toEqual(legacy.balls.map((b) => b.radius));
+    expect(zeroTries.balls.map((b) => b.position)).not.toEqual(legacy.balls.map((b) => b.position));
+    // 默认 64 次重采样：每球最多 1 + 64 = 65 个候选
+    expect(BALL_SPOT_TRIES).toBe(64);
+    const full = run({ avoidBalls: true });
+    expect(full.calls).toBeGreaterThanOrEqual(239);
+    expect(full.calls).toBeLessThanOrEqual(47 + 48 * (1 + 3 * (BALL_SPOT_TRIES + 1)));
+    console.log(`[pink ballAvoidBalls] seed 0：默认 tries 下消耗 ${full.calls} 次 random`);
+  }, 60000);
+  it('同种子确定性', () => {
+    const a = layout(42);
+    const b = layout(42);
+    expect(b.balls).toEqual(a.balls);
+    expect(b.groups).toEqual(a.groups);
+    expect(layout(43).balls).not.toEqual(a.balls);
+  });
+});
+
+// 阶段 C：树形 remap。Pink Velvet 的粒子云、相框位、挂件 / 球的采样点都按 VELVET_TREE_SHAPE 做纵向 + 水平映射；
+// 三个老风格不传 shape，采样点、消耗、返回值一字不改
+describe('树形 remap（sampleBranchSpot / generateTreeHangers / generateOrnamentBalls 的 shape 参数）', () => {
+  const SHAPE = VELVET_TREE_SHAPE;
+  it('sampleBranchSpot 第四参：给 shape 时 position.y 落在 [trunkBottomY, crownTopY]、水平距离 = 默认 × 1.034 再外推 0.2、outward 不变；消耗仍是 3 次；传 undefined 和不传等价', () => {
+    for (let seed = 0; seed < 200; seed++) {
+      const rngA = createSeededRandom(seed), rngB = createSeededRandom(seed), rngC = createSeededRandom(seed);
+      let calls = 0;
+      const counting = () => { calls++; return rngA(); };
+      const shaped = sampleBranchSpot(0.85, 1.0, counting, SHAPE);
+      expect(calls).toBe(3);
+      const plain = sampleBranchSpot(0.85, 1.0, rngB);
+      const viaUndefined = sampleBranchSpot(0.85, 1.0, rngC, undefined);
+      expect(viaUndefined).toEqual(plain);
+      expect(shaped.position[1]).toBeGreaterThanOrEqual(SHAPE.trunkBottomY - 1e-9);
+      expect(shaped.position[1]).toBeLessThanOrEqual(SHAPE.crownTopY + 1e-9);
+      // 水平：默认点 (px, pz) 外推 0.2；shaped = (1.034·px, 1.034·pz) 再外推 0.2（同方向）
+      expect(shaped.position[0]).toBeCloseTo(plain.position[0] * 1.034 - (plain.outward[0] * 0.2) * 1.034 + plain.outward[0] * 0.2, 9);
+      expect(shaped.position[2]).toBeCloseTo(plain.position[2] * 1.034 - (plain.outward[2] * 0.2) * 1.034 + plain.outward[2] * 0.2, 9);
+      expect(shaped.outward[0]).toBeCloseTo(plain.outward[0], 12);
+      expect(shaped.outward[2]).toBeCloseTo(plain.outward[2], 12);
+      expect(shaped.outward[1]).toBe(0);
+    }
+  });
+  it('generateTreeHangers 第四参：Pink Velvet 给 shape 后全部挂件 y ∈ [trunkBottomY, crownTopY]（锚点挂件本来就是）；默认风格传 undefined 结果和消耗都不变', () => {
+    const groups = generateTreeHangers(createSeededRandom(11), PINK_VELVET.ornaments.hangers, [], SHAPE);
+    for (const h of groups.flat()) {
+      expect(h.position[1], `挂件 (${h.position})`).toBeGreaterThanOrEqual(SHAPE.trunkBottomY - 1e-9);
+      expect(h.position[1]).toBeLessThanOrEqual(SHAPE.crownTopY + 1e-9);
+    }
+    // 不给 shape 时随机挂件会采到树干区 y < −4.393（默认树冠底是 −2.5，树干在 [−7, −2.5]）：说明 shape 真的生效了
+    const flat = generateTreeHangers(createSeededRandom(11), PINK_VELVET.ornaments.hangers, []);
+    const trunkSide = flat.flat().filter((h) => h.position[1] < SHAPE.crownBottomY - 1e-9);
+    expect(trunkSide.length).toBeGreaterThan(0);
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      const s = TREE_STYLE_DEFS[id].ornaments;
+      const run = (shape?: typeof SHAPE) => {
+        const rng = createSeededRandom(77);
+        let calls = 0;
+        const random = () => { calls++; return rng(); };
+        const groups = generateTreeHangers(random, s.hangers, [], shape);
+        return { groups, calls, next: random() };
+      };
+      const a = run();
+      const b = run(undefined);
+      expect(b.groups, id).toEqual(a.groups);
+      expect(b.calls, id).toBe(a.calls);
+      expect(b.next, id).toBe(a.next);
+    }
+  });
+  it('generateOrnamentBalls 的 options.shape：给 shape 后全部球 y ∈ [trunkBottomY, crownTopY]；默认路径（无 options / options 无 shape）不受影响', () => {
+    const o = PINK_VELVET.ornaments;
+    const balls = generateOrnamentBalls(createSeededRandom(3), [], o.balls, o.ballCount, o.ballRadius, { avoidBalls: true, shape: SHAPE });
+    expect(balls).toHaveLength(o.ballCount);
+    for (const b of balls) {
+      expect(b.position[1], `球 (${b.position})`).toBeGreaterThanOrEqual(SHAPE.trunkBottomY - 1e-9);
+      expect(b.position[1]).toBeLessThanOrEqual(SHAPE.crownTopY + 1e-9);
+    }
+    for (const id of ['classic', 'golden_gatsby', 'blue_ocean'] as const) {
+      const s = TREE_STYLE_DEFS[id].ornaments;
+      const run = (opts?: { shape?: typeof SHAPE }) => {
+        const rng = createSeededRandom(78);
+        const balls = generateOrnamentBalls(rng, [], s.balls, s.ballCount, s.ballRadius, opts);
+        return { balls, next: rng() };
+      };
+      const a = run();
+      const b = run({ shape: undefined });
+      expect(b.balls, id).toEqual(a.balls);
+      expect(b.next, id).toBe(a.next);
+    }
+  });
+});
+
+// 礼物的散开参数：GLB 礼物和 Pink Velvet 的程序化礼盒共用一份。定义在 utils 里让两条渲染路径都从这里拿，组件之间不互相 import
+describe('GIFT_SCATTER', () => {
+  it('= { up: GIFT_SCATTER_UP, drift: 0 }：礼物在树底要往上抬、静止时不漂', () => {
+    expect(GIFT_SCATTER).toEqual({ up: GIFT_SCATTER_UP, drift: 0 });
+    expect(GIFT_SCATTER_UP).toBe(1.5);
+  });
+});
+
+// 三个旧风格走默认路径，整条链的 random 消耗次数锁成字面值：新字段缺省时一次都不能多、一次都不能少
+// 数值是加 anchors / occupied / options 三个参数之前、在 6e2b3ee 上实测的（链要和 Scene 一致：相框位也要喂给球，blue_ocean 会因此多重采样）
+const BASELINE_CALLS = {
+  classic: { 2027: 727, 7: 703 },
+  golden_gatsby: { 2027: 837, 7: 861 },
+  blue_ocean: { 2027: 907, 7: 856 },
+};
+describe('其他三个风格的随机消耗不变（锁改前的次数）', () => {
+  const count = (id: TreeStyle, seed: number) => {
+    const s = TREE_STYLE_DEFS[id].ornaments;
+    const rng = createSeededRandom(seed);
+    let calls = 0;
+    const random = () => {
+      calls++;
+      return rng();
+    };
+    // 和 Scene → Ornaments 的真实链一致：球避开 [挂件位, ...相框位]
+    const frameSlots = generateFrameSlots(random);
+    generateGifts(random, s.gifts);
+    const occupied = generateTreeHangers(random, s.hangers).flat().map((h) => h.position);
+    generateOrnamentBalls(random, [...occupied, ...frameSlots.map((f) => f.position)], s.balls, s.ballCount, s.ballRadius);
+    return calls;
+  };
+  it('classic / golden_gatsby / blue_ocean 在 seed 2027 / 7 下的整链消耗', () => {
+    console.log(`[baseline] classic 2027=${count('classic', 2027)} 7=${count('classic', 7)}；gatsby 2027=${count('golden_gatsby', 2027)} 7=${count('golden_gatsby', 7)}；ocean 2027=${count('blue_ocean', 2027)} 7=${count('blue_ocean', 7)}`);
+    expect(count('classic', 2027)).toBe(BASELINE_CALLS.classic[2027]);
+    expect(count('classic', 7)).toBe(BASELINE_CALLS.classic[7]);
+    expect(count('golden_gatsby', 2027)).toBe(BASELINE_CALLS.golden_gatsby[2027]);
+    expect(count('golden_gatsby', 7)).toBe(BASELINE_CALLS.golden_gatsby[7]);
+    expect(count('blue_ocean', 2027)).toBe(BASELINE_CALLS.blue_ocean[2027]);
+    expect(count('blue_ocean', 7)).toBe(BASELINE_CALLS.blue_ocean[7]);
   });
 });

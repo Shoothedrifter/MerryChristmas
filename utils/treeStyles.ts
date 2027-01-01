@@ -3,6 +3,7 @@
 // 这里的数值原来散在 particleAttributes.ts / ornaments.ts / Scene.tsx / spiral.ts / starDust.ts / TopStar.tsx 的常量里，原样搬进 CLASSIC；
 // 零回归靠 treeStyles.test.ts 用字面值锁住 CLASSIC 的每个值。
 // 这个文件不 import ornaments.ts / particleAttributes.ts（它们反过来从这里取默认值），不然循环引用。
+import { VELVET_TREE_SHAPE, type TreeShape } from './treeShape.js';
 import type { OrnamentModel } from './ornamentModels';
 
 /** 注册表；顺序 = 面板下拉的顺序。加风格：这里加 id、TREE_STYLE_NAMES 加显示名、TREE_STYLE_DEFS 加完整对象（四层显式填满） */
@@ -39,6 +40,37 @@ export interface ParticleStyle {
   greenShare: number;
   /** 每粒子的亮度系数在 [min, max] 随机；树干整体乘 trunk */
   brightness: { min: number; max: number; trunk: number };
+  /** 树身粒子的着色器变体（components/TreePoints.tsx 按它选）：'velvet' = 原型 Pink_Velvet 的树身粒子——flicker、前亮后暗的视深渐暗、pow 2.5 的盘 + 温和 HDR 核
+   *  （shaders/velvetPoints.ts）。不填 = TREE_POINTS_VERT / POINTS_FRAG，灯串的调色板也没有这个字段、照旧走旧 shader */
+  shader?: 'velvet';
+}
+
+/** 挂件材质覆盖（阶段 F，目前只有 Pink Velvet 的四类 GLB 挂件填）：在 GLB 自带材质的基础上改这些参数，components/Ornaments.tsx 用
+ *  utils/hangerMaterial.ts 的 applyHangerMaterial 派生一份新材质。不填 = 用 GLB 原样，三个老风格的材质对象直接进 instancedMesh */
+export interface HangerMaterial {
+  roughness?: number;
+  metalness?: number;
+  /** 环境贴图强度。three r163+ 直接吃 scene.environment 的材质每帧被 scene.environmentIntensity（= 1）覆盖，派生材质会把 scene.environment 显式绑上来才生效 */
+  envMapIntensity?: number;
+  /** 以下任一给了就把材质升级成 MeshPhysicalMaterial（从原 Standard 搬公共参数）。sheen = 织物边缘的绒毛光（丝绒） */
+  sheen?: number;
+  sheenRoughness?: number;
+  sheenColor?: string;
+  /** 清漆层（珍珠 / 釉面的那层透明高光） */
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  /** 折射透射（玻璃）：透过去看到的是 opaque 物体 + 背景，透明粒子不在里面 */
+  transmission?: number;
+  thickness?: number;
+  ior?: number;
+  /** 薄膜虹彩（珍珠） */
+  iridescence?: number;
+  /** GLTFLoader 对 BLEND 已经设 transparent + depthWrite false，这类模型不用再写；要翻过来才写 */
+  transparent?: boolean;
+  opacity?: number;
+  depthWrite?: boolean;
+  /** 0 Front / 1 Back / 2 Double（THREE.FrontSide / BackSide / DoubleSide 的数值；这里不 import three，所以用数字） */
+  side?: 0 | 1 | 2;
 }
 
 /** 枝上挂件的一类：用哪个模型、几个、多大、怎么朝 */
@@ -58,6 +90,12 @@ export interface HangerStyle {
   leanRange?: number;
   /** 挂件中心沿 world Y 抬 lift × size：花心略高于枝梢。不填 = 0 */
   lift?: number;
+  /** 构图锚点，树局部坐标（树 group 内，和 generateTreeHangers 返回的 position 同一空间）。
+   *  前 anchors.length 个挂件固定钉在锚点上（位置不消耗 random），其余照旧随机并避开它们。不填 = 全部随机。
+   *  会改变 random 消耗（钉住的挂件不再采样位置），只能给不依赖旧布局的风格开 */
+  anchors?: readonly (readonly [number, number, number])[];
+  /** 材质覆盖。不填 = GLB 原样（三个老风格），渲染层不 clone、不改材质 */
+  material?: HangerMaterial;
 }
 
 /** 装饰：树底的礼物盒、枝上的球和挂件 */
@@ -71,6 +109,12 @@ export interface OrnamentStyle {
   gifts: readonly [readonly GiftPaper[], readonly GiftPaper[], readonly GiftPaper[]];
   /** 枝上挂件；顺序 = 摆放顺序（先摆的先占位、共用一张避让表，换顺序 = 换随机序列）。classic = 蝴蝶结 / 雪花 / 雪人 */
   hangers: readonly HangerStyle[];
+  /** Pink Velvet 专属：礼物盒改用程序化盒体布局（布局 utils/pinkVelvetGifts.ts、渲染 components/VelvetGifts.tsx）。不填 = 三款 GLB */
+  giftLayout?: 'velvet';
+  /** 程序化礼盒的缎带色 [常规, 交替]，giftLayout = 'velvet' 时用 */
+  giftRibbons?: readonly [string, string];
+  /** 装饰球之间互相避让：放入即登记、按各自半径保持距离、重采样耗尽时取冲突最小的候选。会改变 random 消耗，只能给不依赖旧布局的风格开 */
+  ballAvoidBalls?: boolean;
 }
 
 /** Environment 里的一块 Lightformer；position / scale 要直接传给 R3F prop，所以是 mutable tuple */
@@ -114,16 +158,51 @@ export interface LightingStyle {
   lightformers: ReadonlyArray<LightformerSpec>;
 }
 
+/** Pink Velvet 专属光效（原型所有点精灵走同一个 additive program；这里由 components/VelvetPoints.tsx 一个 Points 画完，点集在 utils/velvetEffects.ts 按原型公式生成）。
+ *  每个开关控制一组点，关掉就不生成也不画；五个开关全关等价于不填 glow.velvet */
+export interface VelvetGlowStyle {
+  /** 光带：两条 5 圈的螺旋（4600 主体 + 每 4 个一个粉晕 + 每 2 个一个冰蓝碎光），kind 4，慢自转 */
+  ribbon: boolean;
+  /** 星芒：162 组暖白十字（核心 + 大晕）+ 树身 spark 位置的十字，kind 2 */
+  flares: boolean;
+  /** 地面碎光：礼盒周围 960 个粉色小点，kind 1 */
+  groundGlow: boolean;
+  /** 灯：360 个等距 7 圈螺旋的亮核 + 暗晕（冰蓝），kind 1——填了它就不要再填 glow.lights，否则灯画两遍 */
+  lightHalo: boolean;
+  /** 顶星晕盘：粉 / 暖白两个盘（kind 5，utils/velvetStarGeometry.ts 的 velvetStarHaloPoints），画在 topStar 的位置上。
+   *  要和 glow.topStar.halo 一致（注册表测试校验）：那边描述"星带晕"、这边决定画不画 */
+  starHalo: boolean;
+  /** 总体亮度（VelvetPoints 的 uIntensity，乘在片元的颜色上）。不填 = 1；原型直接输出 sRGB 不做 tone mapping，项目的 ACES 下要按截图调 */
+  intensity?: number;
+}
+
+/** 树顶星（components/TopStar.tsx）。两个可选字段缺省 = 原来的星形轮廓 + extrude，三个旧风格一字不改 */
+export interface TopStarStyle {
+  /** 材质色 / 自发光色 / 自带点光的色；spikes 是角数、innerRatio 是内半径占外半径的比例，不填 = 五角星。facets 路径下这五个字段都不读 */
+  color: string;
+  emissive: string;
+  light: string;
+  spikes?: number;
+  innerRatio?: number;
+  /** 'velvet' = 原型 Pink_Velvet 的切面八角星：16 段边界的浅双锥、相邻面暖白 / 粉交替（utils/velvetStarGeometry.ts），
+   *  纯色面片（meshBasicMaterial + vertexColors）——不进 bloom 层、不渲染自发光和点光。旧路径的 emissiveIntensity 4 + pointLight 8 会让星心成白块、看不出切面 */
+  facets?: 'velvet';
+  /** 顶星带两个晕盘（由 glow.velvet.starHalo 生成、VelvetPoints 画）。只能和 facets 'velvet' 一起用 */
+  halo?: boolean;
+}
+
 /** 自发光：螺旋光带、星尘、树顶星 */
 export interface GlowStyle {
-  spiral: string;
+  /** 螺旋光带（components/SpiralLights.tsx）的颜色。Pink Velvet 不填——它的光带由 velvet.ribbon 画，Scene 不渲染 SpiralLights */
+  spiral?: string;
   /** [暖白, 淡金]，shader 里按 aRandom.x mix */
   starDust: readonly [string, string];
-  /** 树顶星的材质色 / 自发光色 / 自带点光的色；spikes 是角数、innerRatio 是内半径占外半径的比例，不填 = 五角星 */
-  topStar: { color: string; emissive: string; light: string; spikes?: number; innerRatio?: number };
+  topStar: TopStarStyle;
   /** 灯串（可选）：没有就不画。小灯泡贴粒子云表面绕树螺旋（utils/lightStrings.ts），复用 TreePoints 的点精灵管线。
    * brightness 是每粒子的亮度系数范围；size 是点精灵的 uSize（和粒子同一套单位） */
   lights?: { color: string; count: number; turns: number; brightness: readonly [number, number]; size: number };
+  /** Pink Velvet 专属光效。不填 = 不渲染 VelvetPoints，光带 / 灯走 spiral / lights 的旧路径 */
+  velvet?: VelvetGlowStyle;
 }
 
 export interface TreeStyleDefinition {
@@ -133,6 +212,15 @@ export interface TreeStyleDefinition {
   ornaments: OrnamentStyle;
   lighting: LightingStyle;
   glow: GlowStyle;
+  /** 树形：粒子云 / 相框位 / 挂件 / 球的采样点都按它做纵向和水平映射（见 utils/treeShape.ts）。不填 = 默认形状，渲染层一字不改。
+   *  会改 random 消耗（采样点变了、避让重采样的次数跟着变），只能给不依赖旧布局的风格开 */
+  shape?: TreeShape;
+  /** 观看页标题的样式（Pink Velvet 照原型：粉白渐变的衬线小标题 + 粉色光晕）。不填 = 金色电影字（components/TreeTitle.tsx 分叉） */
+  title?: { gradient: readonly [string, string, string]; glow: string; letterSpacing: number };
+  /** 相机构图：树的包围盒按 boundsScale 放大后再算距离（> 1 树在画面里更小）。不填 = 默认构图（components/CameraFraming.tsx） */
+  framing?: { boundsScale: number };
+  /** 胶片颗粒叠层：不填 = 开（TreeStage 照旧渲染 FilmGrain）；false 关 */
+  filmGrain?: boolean;
 }
 
 export function isTreeStyle(v: unknown): v is TreeStyle {
@@ -339,10 +427,24 @@ export const BLUE_OCEAN: TreeStyleDefinition = {
 // Pink Velvet（原型 docs/differentTreeStyles/Pink_Velvet_Kit/，参考照片 pinkVelvet.jpg——面包店橱窗的真树）：
 // 墨绿带青的树身、雾粉闪点、粉色双股光带 + 冰蓝细灯（一起顶替参考图的银粉毛条）、粉白八角星、丝绒大结 / 珍珠雪花 / 透明小结 / 镜球。
 // 数值基于 kit 的第一版（spec §7.3）；浏览器里对着 Pink_Velvet.png 调过的只有 lighting.lightformers 四块矩形面板的高度（见那边的注释）。
+// 高保真还原阶段 A（docs/Pink_Velvet_Handoff）只给这个风格开了三个可选开关：大结的构图锚点 anchors、程序化礼盒 giftLayout、球互相避让 ballAvoidBalls——
+// 它们都会改 random 消耗，classic / Gatsby / Ocean 不填、布局一字不变。
+// 阶段 D 再开两个：particles.shader 'velvet'（树身粒子的着色器变体）、glow.velvet（光带 / 灯 / 地面碎光 / 星芒走 VelvetPoints）——
+// 都只分叉渲染层、不改 random 消耗；光效用自己派生的 seed 流（utils/velvetEffects.ts），不碰 Scene 给 Ornaments 的那条 random
+// 阶段 E 再开两个：glow.topStar.facets 'velvet'（顶星换原型的切面双锥 + 纯色面片）、glow.topStar.halo（+ glow.velvet.starHalo，两个晕盘点）——
+// 同样只分叉 TopStar / VelvetPoints 的渲染路径，不消耗 random
 // 再调就同步改 treeStyles.test.ts 的字面值
 export const PINK_VELVET: TreeStyleDefinition = {
   id: 'pink_velvet',
   name: 'Pink Velvet',
+  // 树形：树冠底从 −2.5 沉到 −4.39、树干压扁，树身和树底礼盒之间的空隙从 3.4 缩到约 1.3（原型 html 映射 ×11，见 utils/treeShape.ts）
+  shape: VELVET_TREE_SHAPE,
+  // 标题照原型 Pink_Velvet.html 的 h1：Times 衬线 small-caps、三段粉白渐变裁进文字、粉色 drop-shadow（TreeTitle 分叉）
+  title: { gradient: ['#ffebec', '#f4a6c4', '#fff4f3'], glow: '#ff66914c', letterSpacing: 0.045 },
+  // 构图：目标 desktop.png 里树占画面高 66%、默认构图是 78%，包围盒放大 1.18 把树推远到同一比例
+  framing: { boundsScale: 1.18 },
+  // 原型渲染没有胶片颗粒，目标图是干净的
+  filmGrain: false,
   particles: {
     // 三个"绿"key 是墨绿带青的三个层次（比 classic / Gatsby 偏青：渲染图树心那道青光）；两个"点缀"key 是雾粉（gold）和粉白（warmWhite）；树干梅棕
     palette: { deepGreen: '#0D4946', green: '#389284', fillGreen: '#103F40', trunk: '#503444', gold: '#F9ACC9', warmWhite: '#FFF5F8' },
@@ -351,13 +453,16 @@ export const PINK_VELVET: TreeStyleDefinition = {
     greenShare: 0.78,
     // 亮度比 classic（0.6–1.4）低一档：粉白闪点加性混合叠在青绿树身上不压会糊成粉白团
     brightness: { min: 0.48, max: 1.18, trunk: 0.52 },
+    // 树身粒子换原型的变体：每颗按自己的相位 flicker、背面的粒子渐暗（前亮后暗的层次）、盘是 pow 2.5 的软边 + 温和 HDR 核（shaders/velvetPoints.ts）。
+    // 旧 shader 的亮核 × alpha 会让每颗粒子都成一粒 bloom 种子，整棵树糊成一团光——原型的树身是清楚的粉白闪点
+    shader: 'velvet',
   },
   ornaments: {
     ballCount: 48,
     // 默认小球比 classic 略小，衬托大粉缎球
     ballRadius: [0.15, 0.26],
     balls: [
-      // 大粉缎球（参考图的玫瑰金缎球）；上限 0.34 比 Ocean 的大球（0.42）小——球之间没有避让
+      // 大粉缎球（参考图的玫瑰金缎球）；上限 0.34 比 Ocean 的大球（0.42）小——这个风格的球开了互相避让（ballAvoidBalls），半径越大越挤
       { finish: 'matte', hex: '#E599AD', count: 14, size: [0.24, 0.34] },
       { finish: 'gloss', hex: '#FFD9E4', count: 11 },
       { finish: 'metal', hex: '#E6EEFF', count: 10, size: [0.12, 0.21] },
@@ -371,15 +476,31 @@ export const PINK_VELVET: TreeStyleDefinition = {
       [{ key: 'gold', hex: '#E7A4B7' }, { key: 'red', hex: '#B04167' }, { key: 'ivory', hex: '#FFF1EF' }],
       [{ key: 'ivory', hex: '#FFF1EF' }, { key: 'green', hex: '#194445' }, { key: 'red', hex: '#B04167' }],
     ],
-    // 顺序 = 摆放顺序：丝绒大结最先摆、最大、略朝上、小幅度俯仰（原型给大结固定了 6 个位置，这里靠先摆占位）；珍珠雪花最多；
+    // 高保真阶段：礼物盒换程序化盒体（原型 place 的 28 盒：外圈 16 低中盒、内圈 7 大盒、5 个叠放），缎带常规 #FFE2C6、每第三个换成 #C55C82
+    //（原型 band = i % 3 === 1 ? '#C55C82' : '#FFE2C6'）；布局在 utils/pinkVelvetGifts.ts、渲染在 components/VelvetGifts.tsx
+    giftLayout: 'velvet',
+    giftRibbons: ['#FFE2C6', '#C55C82'],
+    // 球互相避让：原型 place 对球和挂件用同一张占用表、按各自半径让开；默认路径的球只避挂件、球和球之间会穿插
+    ballAvoidBalls: true,
+    // 顺序 = 摆放顺序：丝绒大结最先摆、最大、略朝上、小幅度俯仰（原型给大结固定了 6 个位置，现在由下面的 anchors 钉死）；珍珠雪花最多；
+    // anchors = 原型 source/layout.json 前 6 条 center（html 单位）经 local() = [11x, −7 + 11(y + .685), 11z]：+Z 正面三个（上左、中右、下左），
+    // 右侧一个（树冠底），背面两个（下中、中右）。这是原型粒子空间（= utils/treeShape.ts 的 remap 之后）的坐标，不在默认粒子树上反推——反推两次近似叠加会让树冠底那只悬空
     // 透明小结第三；镜球是立体物 tilt 0、几乎不转。kit 给的是雪花 13 / 镜球 8（共 36，四个风格里最多），但 5000 个种子里有 0.2% 的树
     // 两件挂件中心距 < 1.1、7 对严重叠放（最小 0.049）——sampleClearBranchSpot 的 16 次重采样只是尽力而为，撞上就是撞上；
     // 雪花减 2、镜球减 1 后降到 0.02%、0 严重（只减其中一个都不够），按 spec §3 的"挤了就减"
+    // 阶段 F（P2）四类各带 material 覆盖（HangerMaterial，在 GLB 自带材质上改；GLB 原值见 utils/hangerMaterial.test.ts）：
+    // 丝绒大结 GLB 是 rough .48 / metal .19 的缎面锐高光（像塑料），目标图是哑光丝绒 + 边缘绒光 → metal 0、roughness .65（.85 实测整只结发平、
+    //   缎带的形体读不出来）+ sheen 1 / sheenRoughness .35 / 提亮的粉（第一轮 .55 + #FFB3C9 在粉底色上看不出绒光）；
+    // 珍珠雪花 GLB 是 metal .68 的银白金属，目标图是珠光 → 降金属到 .2（.08 实测偏粉笔白）、加 clearcoat + iridescence；
+    // 透明小结 GLB 是 BLEND α .68 + metal .48（发白发灰），目标图是透亮的粉玻璃 → transmission，opacity .68 → .9（实测一轮即达标）；
+    // 镜球 GLB metal .89 / rough .16 → 纯金属 rough .06 + envMapIntensity 1.6（1.4 切面偏暗），靠 Environment 的粉 / 冰蓝 / 暖白面板反射出分块颜色
     hangers: [
-      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15 },
-      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57 },
-      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46 },
-      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6 },
+      // 六个大结钉在原型的构图锚点上（见上面的 anchors 说明），其余挂件随机采样并避开它们
+      { model: 'velvet_bow', count: 6, size: [0.91, 1.23], tilt: 0.11, rollRange: 0.26, yawJitter: 0.45, leanRange: 0.15, anchors: [[-0.5407, 3.2678, 1.5286], [1.5592, 0.1376, 2.9949], [-2.9797, -2.3424, 3.4667], [5.2693, -4.1059, 0.3737], [-0.7199, -1.7913, -4.2341], [2.3164, 0.854, -1.7218]], material: { roughness: 0.65, metalness: 0, sheen: 1, sheenRoughness: 0.35, sheenColor: '#FFD3DF' } },
+      { model: 'pearl_snow', count: 11, size: [0.57, 0.83], tilt: 0.18, rollRange: 0.5, yawJitter: 0.57, material: { roughness: 0.3, metalness: 0.2, clearcoat: 1, clearcoatRoughness: 0.25, iridescence: 0.3 } },
+      // transparent / depthWrite 不写：GLTFLoader 对 BLEND 已经设了 transparent + depthWrite false，派生材质从原材质带过来
+      { model: 'blush_crystal', count: 9, size: [0.56, 0.78], tilt: 0.16, rollRange: 0.43, yawJitter: 0.46, material: { transmission: 0.85, roughness: 0.12, thickness: 0.6, ior: 1.45, opacity: 0.9 } },
+      { model: 'mirror_peony', count: 7, size: [0.38, 0.54], tilt: 0, rollRange: 0.1, yawJitter: 0.6, material: { metalness: 1, roughness: 0.06, envMapIntensity: 1.6 } },
     ],
   },
   lighting: {
@@ -402,12 +523,17 @@ export const PINK_VELVET: TreeStyleDefinition = {
     ],
   },
   glow: {
-    // 粉色双股光带（SPIRAL_COUNT = 2 本来就是双股）、粉白 / 淡蓝星尘、粉白八角星
-    spiral: '#FFBED9',
+    // 高保真阶段 D：光带和灯都换成原型的点集（utils/velvetEffects.ts，由 VelvetPoints 一个 Points 画），所以不填 spiral、不填 lights——
+    // Scene 看到 glow.velvet 就不渲染 SpiralLights、灯串那一路 TreePoints 也不出。粉白 / 淡蓝星尘照旧
     starDust: ['#FFE4F1', '#ABD7FA'],
-    topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38 },
-    // 冰蓝细灯——参考图的银粉毛条由它和光带一起呈现。比 Gatsby 的 500 少、亮度低一档，不盖过粒子
-    lights: { color: '#DCEEFF', count: 360, turns: 7, brightness: [0.46, 0.83], size: 5 },
+    // 阶段 E：顶星换原型的切面八角星（facets）+ 两个晕盘（halo）。color / emissive / light / spikes / innerRatio 在 facets 路径下不读，留着不缺字段
+    topStar: { color: '#FFF1EF', emissive: '#FFB3C9', light: '#FFDAED', spikes: 8, innerRatio: 0.38, facets: 'velvet', halo: true },
+    // 光带 = 两条 5 圈的粉紫螺旋（粉晕 + 冰蓝碎光）、灯 = 360 个等距螺旋的冰蓝亮核 + 暗晕（参考图的银粉毛条由它和光带一起呈现）、
+    // 地面碎光 = 礼盒周围的粉色小点、星芒 = 162 组暖白十字 + 树身 spark 位置的十字、顶星晕盘 = 粉 .46 + 暖白 .179 两个盘（html 半径）。
+    // intensity 是 ACES 下重新调的总体亮度（原型直接输出 sRGB、不做 tone mapping）：ACES 在高亮度去饱和，2.2 时光带核心的像素 G 通道被推到 223
+    //（目标 desktop.png 是 182，G/R .73），整条亮段发白；1.6 + 片元里的饱和度补偿（1.6）（shaders/velvetPoints.ts 的 VELVET_SATURATION）能让核心回到
+    // (247,200,236)、晕保持粉色（1.8 补偿核心更准但粉晕会过饱和成品红）（数值模拟 + 扫描线实测）
+    velvet: { ribbon: true, flares: true, groundGlow: true, lightHalo: true, starHalo: true, intensity: 1.6 },
   },
 };
 

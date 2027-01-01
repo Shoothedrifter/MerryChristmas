@@ -1,5 +1,6 @@
 import { Matrix4, Quaternion, Vector3 } from 'three';
 import { TIER_COUNT, getTierParams, sampleBranchPoint } from './particleDistribution';
+import { remapTreePoint, type TreeShape } from './treeShape';
 import {
   DELAY_SPREAD,
   EXPLODE_MAX,
@@ -154,7 +155,8 @@ export interface BranchSpot {
   outward: [number, number, number]; // 该点的水平径向单位向量（朝外），挂件的正面朝这个方向
 }
 
-export function sampleBranchSpot(alongMin: number, alongMax: number, random: () => number = Math.random): BranchSpot {
+// 在枝条上采样一个点。shape 是树形 remap（风格填了才做）：挂件 / 球 / 粒子 / 相框都按同一棵树摆；采样本身不消耗额外的 random
+export function sampleBranchSpot(alongMin: number, alongMax: number, random: () => number = Math.random, shape?: TreeShape): BranchSpot {
   const roll = random() * TIER_WEIGHTS[TIER_COUNT - 1];
   let tier = TIER_COUNT - 1;
   for (let t = 0; t < TIER_COUNT; t++) {
@@ -162,8 +164,8 @@ export function sampleBranchSpot(alongMin: number, alongMax: number, random: () 
   }
   const branchCount = getTierParams(tier).branchCount;
   const branch = Math.min(branchCount - 1, Math.floor(random() * branchCount));
-  const p = sampleBranchPoint(tier, branch, lerp(alongMin, alongMax, random()));
-  // 沿水平方向向外推；枝轴正好在树干上时随便给个方向
+  const p = remapTreePoint(sampleBranchPoint(tier, branch, lerp(alongMin, alongMax, random())), shape);
+  // 沿水平方向向外推；枝轴正好在树干上时随便给个方向（水平缩放不改径向方向，outward 不受 shape 影响）
   const horizontalLength = Math.hypot(p[0], p[2]);
   const hx = horizontalLength < 1e-6 ? 1 : p[0] / horizontalLength;
   const hz = horizontalLength < 1e-6 ? 0 : p[2] / horizontalLength;
@@ -172,6 +174,26 @@ export function sampleBranchSpot(alongMin: number, alongMax: number, random: () 
     outward: [hx, 0, hz],
   };
 }
+
+// ─── 构图锚点 ───
+// 锚点直接就是树局部坐标（风格表里写死），不再从 [u, 方位角] 反推：反推要先把原型坐标换算成"到树冠顶的比例"、再按层半径公式算回去，
+// 两次近似叠加后 y 偏了半个单位，树冠底那只大结就悬在了枝梢外（阶段 B 目检）。Pink Velvet 的六个值 = 原型 layout.json 的 center
+//（html 单位）经 local() = [11x, −7 + 11(y + .685), 11z]，和原型的粒子在同一空间——也就是阶段 C 树形 remap 之后的空间
+// 把锚点 [x, y, z] 原样当作 BranchSpot 的位置；outward 取水平径向（挂件正面朝树外），在树轴上时退回 +Z。不消耗 random
+export function anchorSpot(anchor: readonly [number, number, number]): BranchSpot {
+  const [x, y, z] = anchor;
+  const horizontal = Math.hypot(x, z);
+  const outward: [number, number, number] = horizontal > 1e-9 ? [x / horizontal, 0, z / horizontal] : [0, 0, 1];
+  return {
+    position: [x, y, z],
+    outward,
+  };
+}
+
+// 锚点挂件摆好后，在它正面（沿最终 facing 的水平分量）前方这么远处再登记一个占用点。
+// 中心距避让挡不住"正前方"：球离大结中心 ≥ ballClearance 就算合格，却可以正好飘在主结和相机之间把它挡住；
+// 大结半宽约 0.5–0.6，再往前 0.6 的点也要球让开，正面这一块才空出来。只给有 anchors 的挂件登记，默认路径不碰
+export const HANGER_ANCHOR_GUARD = 0.6;
 
 // 重采样几次都不满足就接受，避免死循环
 const MAX_SPOT_TRIES = 16;
@@ -183,14 +205,15 @@ function sampleClearBranchSpot(
   avoid: ReadonlyArray<readonly [number, number, number]>,
   minDistance: number,
   random: () => number,
+  shape?: TreeShape,
 ): BranchSpot {
-  let spot = sampleBranchSpot(alongMin, alongMax, random);
+  let spot = sampleBranchSpot(alongMin, alongMax, random, shape);
   for (let tries = 0; tries < MAX_SPOT_TRIES; tries++) {
     const clear = avoid.every(
       (p) => Math.hypot(p[0] - spot.position[0], p[1] - spot.position[1], p[2] - spot.position[2]) >= minDistance,
     );
     if (clear) break;
-    spot = sampleBranchSpot(alongMin, alongMax, random);
+    spot = sampleBranchSpot(alongMin, alongMax, random, shape);
   }
   return spot;
 }
@@ -224,14 +247,16 @@ export function generateOrnamentBalls(
   balls: ReadonlyArray<BallSpec> = CLASSIC.ornaments.balls,
   ballCount: number = CLASSIC.ornaments.ballCount,
   ballRadius: readonly [number, number] = CLASSIC.ornaments.ballRadius,
+  options: BallCollisionOptions = {},
 ): OrnamentBall[] {
   // 配额表固定比例，展开后打乱再按序分配，保证每次各色的数量一致
   const palette = shuffle(balls.flatMap((b) => Array.from({ length: b.count }, () => b)), random);
   const clearance = ballClearance(balls, ballRadius);
+  if (options.avoidBalls) return placeBallsAvoidingBalls(palette, ballCount, ballRadius, avoid, clearance, options.tries ?? BALL_SPOT_TRIES, random, options.shape);
   const out: OrnamentBall[] = [];
   for (let i = 0; i < ballCount; i++) {
     const spec = palette[i];
-    const { position } = sampleClearBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, avoid, clearance, random);
+    const { position } = sampleClearBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, avoid, clearance, random, options.shape);
     out.push({
       position,
       // 每球仍然只消耗一次 random 取半径：随机序列和改前一致
@@ -239,6 +264,62 @@ export function generateOrnamentBalls(
       finish: spec.finish,
       hex: spec.hex,
     });
+  }
+  return out;
+}
+
+// ─── 球互相避让（Pink Velvet 专属路径，风格表 ballAvoidBalls 门控）───
+// 默认路径的球只避挂件、球和球之间会穿插；这条路径把已放入的球也当障碍：放入即登记、按各自半径保持距离。
+// 它的半径 / 位置顺序和默认路径对调（先知道球多大才能算避让距离），所以 random 消耗不一样——只能给不依赖旧布局的风格开
+export interface BallCollisionOptions {
+  /** 开启互相避让；不填 / false 走默认路径，代码路径、消耗、返回值一字不改 */
+  avoidBalls?: boolean;
+  /** 位置候选最多重采样几次（不含第一个候选）；不填 = BALL_SPOT_TRIES */
+  tries?: number;
+  /** 树形 remap（风格的 shape）；不填 = 默认形状。两条路径都认它，默认路径不传就是 undefined */
+  shape?: TreeShape;
+}
+// 两球之间除 r1 + r2 之外再留的呼吸余量：球贴着球看着像粘成一团，留一点缝
+export const BALL_BREATHING = 0.08;
+// 候选重采样上限。默认路径的 16 次是"尽力而为、撞上就算"；这里要多留余量给最小冲突搜索（全部失败才取最小的），所以给 64
+export const BALL_SPOT_TRIES = 64;
+
+function placeBallsAvoidingBalls(
+  palette: readonly BallSpec[],
+  ballCount: number,
+  ballRadius: readonly [number, number],
+  avoid: ReadonlyArray<readonly [number, number, number]>,
+  clearance: number,
+  tries: number,
+  random: () => number,
+  shape?: TreeShape,
+): OrnamentBall[] {
+  const out: OrnamentBall[] = [];
+  // 候选的冲突量 = 所有障碍里"要求距离 − 实际距离"的最大值：≤ 0 就是干净的，> 0 就是没让开（越大越糟）
+  const conflictOf = (position: readonly [number, number, number], radius: number, placed: readonly OrnamentBall[]): number => {
+    let worst = 0;
+    for (const p of avoid) worst = Math.max(worst, clearance - Math.hypot(p[0] - position[0], p[1] - position[1], p[2] - position[2]));
+    for (const b of placed) worst = Math.max(worst, b.radius + radius + BALL_BREATHING - Math.hypot(b.position[0] - position[0], b.position[1] - position[1], b.position[2] - position[2]));
+    return worst;
+  };
+  for (let i = 0; i < ballCount; i++) {
+    const spec = palette[i];
+    // 先抽半径：避让距离要知道这个球多大。每球仍然只消耗一次 random 取半径
+    const radius = lerp(spec.size?.[0] ?? ballRadius[0], spec.size?.[1] ?? ballRadius[1], random());
+    // 最小冲突搜索：第一个候选不算重采样，之后最多再试 tries 次，一旦干净立刻停；
+    // 全失败就取冲突最小的那个候选，不再"最后一次算数"——最后一个候选可能正好叠在别的球上
+    let best = sampleBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, random, shape);
+    let bestConflict = conflictOf(best.position, radius, out);
+    for (let resamples = 0; bestConflict > 0 && resamples < tries; resamples++) {
+      const candidate = sampleBranchSpot(BALL_ALONG_MIN, BALL_ALONG_MAX, random, shape);
+      const conflict = conflictOf(candidate.position, radius, out);
+      if (conflict < bestConflict) {
+        best = candidate;
+        bestConflict = conflict;
+      }
+    }
+    // 放入即登记：后面的球把它当障碍
+    out.push({ position: best.position, radius, finish: spec.finish, hex: spec.hex });
   }
   return out;
 }
@@ -269,14 +350,17 @@ const HANGER_MIN_DISTANCE = 1.1;
 
 // occupied 是已占用的挂件位置表（输入输出共用）：新挂件离表里任何位置太近就重采样，
 // 否则各类挂件会各自随机采样、穿在同一个位置。数量 / 尺寸 / 朝向的参数（count / size / tilt / rollRange / yawJitter / leanRange / lift）都在 spec 里
-const generateHangers = (spec: HangerStyle, occupied: [number, number, number][], random: () => number): TreeHanger[] => {
-  const { count, size, tilt, rollRange, yawJitter, leanRange = 0, lift = 0 } = spec;
+const generateHangers = (spec: HangerStyle, occupied: [number, number, number][], random: () => number, shape?: TreeShape): TreeHanger[] => {
+  const { count, size, tilt, rollRange, yawJitter, leanRange = 0, lift = 0, anchors } = spec;
   const hangers: TreeHanger[] = [];
   // 抬高后的位置才是挂件的真实位置：采样点要离占用表 ≥ 最小距离 + 最大抬升量，抬完才不会贴到邻居身上。
   // lift = 0 时加的就是 0，classic 的采样距离和随机数消耗都和原来一字不差
   const clearance = HANGER_MIN_DISTANCE + lift * size[1];
   for (let i = 0; i < count; i++) {
-    const spot = sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, clearance, random);
+    // 钉在锚点上的挂件位置是定死的：不采样、不消耗位置随机数，也不查占用表（构图优先）；锚点本身就是 remap 后空间的坐标，不再过 shape
+    // 后面 yaw / size / roll / lean 的消耗顺序和随机挂件完全一样，没有 anchors 时这一行就是原来的采样
+    const anchored = anchors !== undefined && i < anchors.length;
+    const spot = anchored ? anchorSpot(anchors[i]) : sampleClearBranchSpot(HANGER_ALONG_MIN, HANGER_ALONG_MAX, occupied, clearance, random, shape);
     const yaw = (random() - 0.5) * 2 * yawJitter;
     const cos = Math.cos(yaw);
     const sin = Math.sin(yaw);
@@ -289,16 +373,31 @@ const generateHangers = (spec: HangerStyle, occupied: [number, number, number][]
     const lean = leanRange > 0 ? (random() - 0.5) * 2 * leanRange : 0;
     const position: [number, number, number] = [spot.position[0], spot.position[1] + lift * hangerSize, spot.position[2]];
     occupied.push(position);
+    if (anchored) {
+      // 正面再登记一个 guard 点（见 HANGER_ANCHOR_GUARD）：沿 facing 的水平分量归一化往前推，后面的挂件和球都要让开它
+      const horizontal = Math.hypot(ox, oz);
+      occupied.push([
+        position[0] + (ox / horizontal) * HANGER_ANCHOR_GUARD,
+        position[1],
+        position[2] + (oz / horizontal) * HANGER_ANCHOR_GUARD,
+      ]);
+    }
     hangers.push({ position, size: hangerSize, facing: [ox / length, tilt / length, oz / length], roll, lean });
   }
   return hangers;
 };
 
 // 树上全部挂件一次生成：按 hangers 表的顺序逐类摆放（先摆的先占位），全部共用一张占用表互相避让。
-// 返回二维数组，第 i 项是 hangers[i] 那一类的挂件；classic 的 tilt / roll / yawJitter 含义见 treeStyles.ts 的 HangerStyle
-export function generateTreeHangers(random: () => number = Math.random, hangers: readonly HangerStyle[] = CLASSIC.ornaments.hangers): TreeHanger[][] {
-  const occupied: [number, number, number][] = [];
-  return hangers.map((spec) => generateHangers(spec, occupied, random));
+// 返回二维数组，第 i 项是 hangers[i] 那一类的挂件；classic 的 tilt / roll / yawJitter 含义见 treeStyles.ts 的 HangerStyle。
+// occupied（输入输出共用）可以传进一张已有表，摆完后读到全部占用点——含锚点挂件的 guard；不传时每次新建一张空表，行为和原来一样。
+// shape 是树形 remap（风格的 shape）：随机挂件的采样点按它映射；不传 = 默认形状
+export function generateTreeHangers(
+  random: () => number = Math.random,
+  hangers: readonly HangerStyle[] = CLASSIC.ornaments.hangers,
+  occupied: [number, number, number][] = [],
+  shape?: TreeShape,
+): TreeHanger[][] {
+  return hangers.map((spec) => generateHangers(spec, occupied, random, shape));
 }
 
 // ─── 挂件朝向 ───
@@ -336,6 +435,10 @@ export interface ScatterOptions {
   up?: number; // 替换方向的 y 分量（默认 0.2y，但不取负）。礼物在树底，要往上抬一点
   drift?: number; // 静止时的噪声幅度，默认 NOISE_BASE（和粒子一样一直在飘）；传 0 则静止时不动（礼物放在地上，不漂）
 }
+
+// 礼物的散开参数：GLB 礼物（components/Ornaments.tsx）和 Pink Velvet 的程序化礼盒（components/VelvetGifts.tsx）共用这一份。
+// 放在 utils 里而不是某个组件里：两个组件互相 import 会成循环引用、还让 Ornaments.tsx 失去 Fast Refresh boundary
+export const GIFT_SCATTER: ScatterOptions = { up: GIFT_SCATTER_UP, drift: 0 };
 
 export interface ScatterPose {
   yaw: number; // 绕树轴的螺旋角（弧度），调用方乘在自身旋转外面

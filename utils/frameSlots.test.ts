@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { GOLDEN_ANGLE, TREE_BASE_RADIUS, TIER_RADIUS_MARGIN } from './particleDistribution';
 import { createSeededRandom } from './seededRandom';
 import { FRAME_SLOT_COUNT, applySlots, assignSlots, generateFrameSlots } from './frameSlots';
+import { VELVET_TREE_SHAPE, remapTreeY } from './treeShape';
 
 const pOf = (i: number) => 0.08 + (0.78 * i) / 11;
 const tipRadius = (i: number) => TREE_BASE_RADIUS * (1 - pOf(i)) + TIER_RADIUS_MARGIN;
@@ -56,6 +57,25 @@ describe('generateFrameSlots', () => {
     }
     expect(generateFrameSlots(createSeededRandom(3))).toEqual(generateFrameSlots(createSeededRandom(3)));
     expect(generateFrameSlots(createSeededRandom(3))).not.toEqual(generateFrameSlots(createSeededRandom(4)));
+  });
+  it('第二参 shape（Pink Velvet）：position = remapTreePoint(默认 position)——y 在 [−6.868, 6.442] 之内、水平 × 1.034；facing / roll 不变；消耗不变', () => {
+    for (const seed of seeds) {
+      const plain = generateFrameSlots(createSeededRandom(seed));
+      const shaped = generateFrameSlots(createSeededRandom(seed), VELVET_TREE_SHAPE);
+      // 传 undefined 和不传等价
+      expect(generateFrameSlots(createSeededRandom(seed), undefined)).toEqual(plain);
+      expect(shaped).toHaveLength(plain.length);
+      plain.forEach((f, i) => {
+        const s = shaped[i];
+        expect(s.position[0]).toBeCloseTo(f.position[0] * 1.034, 10);
+        expect(s.position[1]).toBeCloseTo(remapTreeY(f.position[1], VELVET_TREE_SHAPE), 10);
+        expect(s.position[2]).toBeCloseTo(f.position[2] * 1.034, 10);
+        expect(s.position[1]).toBeGreaterThanOrEqual(-6.868);
+        expect(s.position[1]).toBeLessThanOrEqual(6.442);
+        expect(s.facing).toEqual(f.facing);
+        expect(s.roll).toBe(f.roll);
+      });
+    }
   });
 });
 
