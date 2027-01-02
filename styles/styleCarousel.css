@@ -1,0 +1,192 @@
+.style-showcase {
+  --ivory: #f4ebd9;
+  --brass: #c6a77b;
+  height: 100vh;
+  height: 100dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--ivory);
+  background:
+    radial-gradient(ellipse at 50% 38%, #29251e 0, #141818 40%, transparent 72%),
+    #0b1011;
+  font-family: Georgia, 'Times New Roman', serif;
+  color-scheme: dark;
+}
+.style-showcase *, .style-showcase *::before, .style-showcase *::after { box-sizing: border-box; }
+.showcase-layout {
+  min-height: 100%;
+  padding: clamp(16px, 3.6vh, 44px) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  isolation: isolate;
+  overflow: hidden;
+  position: relative;
+}
+.showcase-layout::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  opacity: .55;
+  background:
+    radial-gradient(1px 1px at 17% 23%, #eacba6 90%, transparent),
+    radial-gradient(1px 1px at 28% 47%, #c4ac8e 90%, transparent),
+    radial-gradient(1px 1px at 78% 18%, #eacba6 90%, transparent),
+    radial-gradient(1.4px 1.4px at 89% 42%, #bda890 90%, transparent),
+    radial-gradient(1px 1px at 67% 29%, #ddc7a8 90%, transparent),
+    radial-gradient(1px 1px at 7% 57%, #eacba6 90%, transparent);
+}
+.showcase-header, .showcase-controls { text-align: center; }
+.showcase-flourish {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: var(--brass);
+  font-size: 23px;
+  line-height: 1;
+}
+.showcase-flourish::before, .showcase-flourish::after {
+  content: '';
+  width: 48px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #a78b60);
+}
+.showcase-flourish::after { transform: rotate(180deg); }
+.showcase-header h1 {
+  margin: 12px 0 0;
+  font: 400 clamp(28px, 3.4vw, 53px)/1.15 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -.025em;
+}
+.showcase-stage {
+  --radius: min(32vw, 352px);
+  --lift: clamp(38px, 8vh, 84px);
+  position: relative;
+  width: min(100%, 1100px);
+  height: clamp(240px, 54vh, 570px);
+  margin: 0 auto;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  isolation: isolate;
+}
+.showcase-stage:active, .showcase-stage:active button { cursor: grabbing; }
+.showcase-plinth {
+  position: absolute;
+  width: 95%;
+  left: 2.5%;
+  bottom: 3%;
+  height: 27%;
+  border-radius: 50%;
+  background: linear-gradient(90deg, #262824, #574b38 16%, #2e2d28 38%, #554d3e 59%, #282a25 85%, #171c1b);
+  border-bottom: 1px solid #a28e6852;
+  box-shadow: 0 14px 26px -9px #000b;
+  pointer-events: none;
+}
+.showcase-plinth > div {
+  position: absolute;
+  inset: -5px 0 5px;
+  border-radius: inherit;
+  border: 1px solid #ad947360;
+  background: radial-gradient(ellipse at 50% 42%, #484438, #34342d 43%, #242923 77%, #1c211e);
+}
+.showcase-plinth > div::before, .showcase-plinth > div::after {
+  content: '';
+  position: absolute;
+  inset: 8% 3%;
+  border: 1px solid #a790692c;
+  border-radius: inherit;
+}
+.showcase-plinth > div::after { inset: 14% 6%; border-color: #a7906919; }
+.showcase-tree {
+  position: absolute;
+  bottom: 8%;
+  left: 50%;
+  width: auto;
+  height: 92%;
+  max-width: none;
+  aspect-ratio: 720/840;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  cursor: grab;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: 50% 100%;
+  transform: translate(calc(-50% + var(--radius) * var(--x)), calc(-1 * var(--lift) * var(--away))) scale(var(--scale));
+}
+.showcase-tree::before {
+  content: '';
+  position: absolute;
+  inset: 89% 14% 0;
+  background: radial-gradient(ellipse, #100e0cd9 0, #16141070 38%, transparent 70%);
+}
+.showcase-tree img { position: relative; width: 100%; height: 100%; display: block; pointer-events: none; }
+.showcase-controls { display: grid; justify-items: center; padding: 8px 12px 0; }
+.showcase-selection { display: flex; align-items: center; justify-content: center; gap: 14px; }
+.showcase-selection h2 {
+  width: 7.4em;
+  margin: 0;
+  font: 400 clamp(32px, 3.6vw, 50px)/1.15 'Cormorant Garamond', Georgia, serif;
+  letter-spacing: -.035em;
+}
+.showcase-arrow, .showcase-confirm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color .2s, border-color .2s;
+}
+.showcase-arrow {
+  width: 44px;
+  height: 44px;
+  border: 1px solid #897e698c;
+  border-radius: 50%;
+  background: transparent;
+  color: #e0c6a0;
+}
+.showcase-arrow:hover { border-color: var(--brass); background: #c3ab7914; }
+.showcase-progress { height: 4px; margin: 12px 0 23px; display: flex; gap: 6px; align-items: center; }
+.showcase-progress i { display: block; width: 14px; height: 2px; background: #655f51; }
+.showcase-progress .is-selected { background: #ebcf9e; }
+.showcase-confirm {
+  gap: 21px;
+  min-height: 44px;
+  border: 1px solid #e1c89e;
+  border-radius: 30px;
+  padding: 0 23px;
+  color: #30291e;
+  background: #e4cda7;
+  font: 600 13px/1.2 system-ui, sans-serif;
+  letter-spacing: .025em;
+}
+.showcase-confirm:hover { background: #f3debd; }
+.style-showcase button:focus-visible { outline: 2px solid #fff1ce; outline-offset: 4px; }
+@media (max-width: 600px) {
+  .showcase-layout { padding: 24px 0 max(24px, env(safe-area-inset-bottom)); }
+  .showcase-header h1 { font-size: clamp(29px, 8vw, 39px); }
+  .showcase-stage {
+    --radius: 37vw;
+    --lift: min(13vw, 58px);
+    height: clamp(250px, min(98vw, 50svh), 430px);
+    margin: 18px auto 6px;
+  }
+  .showcase-plinth { width: 112%; left: -6%; height: 22%; }
+  .showcase-selection { gap: 6px; }
+  .showcase-selection h2 { width: 6.4em; font-size: clamp(28px, 8vw, 38px); }
+}
+@media (max-height: 540px) and (min-aspect-ratio: 4/3) {
+  .showcase-layout { padding: 10px 0; }
+  .showcase-flourish { display: none; }
+  .showcase-header h1 { font-size: 25px; margin: 0; }
+  .showcase-stage { height: 53vh; min-height: 150px; }
+  .showcase-selection h2 { font-size: 29px; }
+  .showcase-progress { margin: 4px 0 9px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .showcase-arrow, .showcase-confirm { transition: none; }
+}

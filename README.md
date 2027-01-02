@@ -86,7 +86,7 @@ server/                     API logic shared by Vercel Functions and the Vite de
   devEnv.ts                 Loads .env* into process.env for the dev server
 components/
   HomePage.tsx              The gesture-controlled particle tree (landing page); links to /create
-  CreateTree.tsx            /create: style picker (one static preview card per tree style); picking one creates an empty tree with that style and redirects to the editor
+  CreateTree.tsx            /create: browse tree styles on a rotating image carousel; confirming creates the selected tree and opens the editor
   TreePage.tsx              /t/<id> and /edit/<id>: fetches the tree, renders the viewer or the editor
   TreeStage.tsx             Scene + title + hints + buttons + gesture window + lightbox; viewer and editor variants
   Scene.tsx                 Canvas, lights, reflective floor, post-processing (selective bloom, tone mapping)
@@ -137,7 +137,7 @@ utils/                      Pure functions, all unit-tested: particle distributi
                             (light-effect point sets and the faceted top star from the prototype's formulas), hangerMaterial
 public/frames/              Three Christmas photo frame PNGs
 public/models/              Gift and ornament GLB models
-public/style-previews/      One static 600×720 preview per tree style for the /create picker
+public/style-previews/      Transparent 720×840 WebP trees for the /create carousel (regenerate with scripts/capture-style-previews.cjs)
 docs/                       Design docs and plans — git-ignored, not in the repository
 ```
 
